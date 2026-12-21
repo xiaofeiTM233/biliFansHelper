@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>粉丝团任务规划 · 固定流程与定时任务</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif SC', serif;
+      --font-mono:     'Geist Mono', 'Noto Sans SC', monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1200px; width: 100%; min-width: 0; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 1120px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">fansMedalHelper · Execution Plan</p>
+    <h1>粉丝团任务规划：固定流程与定时任务</h1>
+    <div class="diagram-container">
+      <svg viewBox="0 0 1120 1240" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="flow-title flow-desc">
+        <title id="flow-title">粉丝团任务规划：固定流程与定时任务</title>
+        <desc id="flow-desc">两段式流程：固定流程在启动时执行一次，拉取粉丝牌列表和主播状态、获取各直播间粉丝团任务完成状态、获取开播状态，建立状态表后移交调度器；定时任务循环执行，每次触发先获取任务完成状态与开播状态，按照配置完成任务（弹幕、点赞、观看），再复检任务完成状态，未完成的留待下一轮，循环往复。</desc>
+
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- 分区一：固定流程（先画 zone，标签与节点在其上） -->
+        <rect x="40" y="40" width="1040" height="456" rx="8" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <text x="60" y="76" fill="#5a6580" font-size="12" font-weight="500" font-family="'Geist','Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif">固定流程 · 启动时执行一次</text>
+
+        <!-- 分区二：定时任务 -->
+        <rect x="40" y="560" width="1040" height="568" rx="8" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.12)" stroke-width="1"/>
+        <text x="60" y="596" fill="#5a6580" font-size="12" font-weight="500" font-family="'Geist','Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif">定时任务 · 循环执行</text>
+
+        <!-- 固定流程箭头 -->
+        <line x1="560" y1="156" x2="560" y2="192" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="560" y1="248" x2="560" y2="296" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="560" y1="352" x2="560" y2="400" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- 移交调度（虚线） -->
+        <line x1="560" y1="456" x2="560" y2="616" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+
+        <!-- 定时任务箭头 -->
+        <line x1="560" y1="676" x2="560" y2="716" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="560" y1="772" x2="560" y2="812" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="560" y1="868" x2="560" y2="908" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <line x1="560" y1="980" x2="560" y2="1020" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- 循环：复检后等待下次触发（虚线） -->
+        <path d="M 680 1056 L 1000 1056 L 1000 648 L 664 648" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+
+        <!-- 启动 -->
+        <rect x="460" y="100" width="200" height="56" rx="20" fill="#ffffff" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="560" y="125" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist','Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif" text-anchor="middle">启动</text>
+        <text x="560" y="142" fill="#4f5d75" font-size="9" font-family="'Geist Mono','Noto Sans SC',monospace" text-anchor="middle">load users.yaml</text>
+
+        <!-- 拉取粉丝牌 + 主播状态 -->
+        <rect x="440" y="192" width="240" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="560" y="217" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist','Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif" text-anchor="middle">拉取粉丝牌 + 主播状态</text>
+        <text x="560" y="234" fill="#4f5d75" font-size="9" font-family="'Geist Mono','Noto Sans SC',monospace" text-anchor="middle">fansMedal/panel</text>
+
+        <!-- 获取任务完成状态 -->
+        <rect x="440" y="296" width="240" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="560" y="321" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist','Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif" text-anchor="middle">获取任务完成状态</text>
+        <text x="560" y="338" fill="#4f5d75" font-size="9" font-family="'Geist Mono','Noto Sans SC',monospace" text-anchor="middle">FansMedal task panel</text>
+
+        <!-- 获取开播状态 -->
+        <rect x="440" y="400" width="240" height="56" rx="6" fill="#ececec" stroke="#4f5d75" stroke-width="1"/>
+        <text x="560" y="425" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist','Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif" text-anchor="middle">获取开播状态</text>
+        <text x="560" y="442" fill="#4f5d75" font-size="9" font-family="'Geist Mono','Noto Sans SC',monospace" text-anchor="middle">living_status · roomInfo</text>
+
+        <!-- 定时触发 -->
+        <rect x="460" y="620" width="200" height="56" rx="20" fill="#ffffff" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="560" y="645" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist','Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif" text-anchor="middle">定时触发</text>
+        <text x="560" y="662" fill="#4f5d75" font-size="9" font-family="'Geist Mono','Noto Sans SC',monospace" text-anchor="middle">cron / interval</text>
+
+        <!-- 定时：获取任务完成状态 -->
+        <rect x="440" y="716" width="240" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="560" y="741" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist','Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif" text-anchor="middle">获取任务完成状态</text>
+        <text x="560" y="758" fill="#4f5d75" font-size="9" font-family="'Geist Mono','Noto Sans SC',monospace" text-anchor="middle">task panel · refresh</text>
+
+        <!-- 定时：获取开播状态 -->
+        <rect x="440" y="812" width="240" height="56" rx="6" fill="#ececec" stroke="#4f5d75" stroke-width="1"/>
+        <text x="560" y="837" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist','Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif" text-anchor="middle">获取开播状态</text>
+        <text x="560" y="854" fill="#4f5d75" font-size="9" font-family="'Geist Mono','Noto Sans SC',monospace" text-anchor="middle">living_status · roomInfo</text>
+
+        <!-- 按配置完成任务（焦点） -->
+        <rect x="440" y="908" width="240" height="72" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="560" y="932" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist','Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif" text-anchor="middle">按配置完成任务</text>
+        <text x="560" y="952" fill="#4f5d75" font-size="12" font-weight="500" font-family="'Geist','Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif" text-anchor="middle">弹幕 · 点赞 · 观看 · 每日</text>
+        <text x="560" y="970" fill="#4f5d75" font-size="9" font-family="'Geist Mono','Noto Sans SC',monospace" text-anchor="middle">sendDanmaku · like · heartbeat</text>
+
+        <!-- 复检任务状态 -->
+        <rect x="440" y="1020" width="240" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="560" y="1044" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist','Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif" text-anchor="middle">复检任务状态</text>
+        <text x="560" y="1064" fill="#4f5d75" font-size="12" font-weight="500" font-family="'Geist','Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif" text-anchor="middle">未完成留待下轮</text>
+        <text x="560" y="1082" fill="#4f5d75" font-size="9" font-family="'Geist Mono','Noto Sans SC',monospace" text-anchor="middle">verify → next round</text>
+
+        <!-- 旁注：只刷新仍有未完成任务的房间 -->
+        <text x="700" y="748" fill="#2d3142" font-size="14" font-style="italic" font-family="'Instrument Serif','Noto Serif SC',serif" text-anchor="start">只刷新仍有未完成任务的房间</text>
+        <path d="M 698 752 Q 690 752 684 748" fill="none" stroke="rgba(45,49,66,0.40)" stroke-width="1" stroke-dasharray="4,3"/>
+        <circle cx="684" cy="748" r="2" fill="#2d3142"/>
+
+        <!-- 旁注：开关 · CD · 开播状态决定做哪些 -->
+        <text x="700" y="948" fill="#2d3142" font-size="14" font-style="italic" font-family="'Instrument Serif','Noto Serif SC',serif" text-anchor="start">开关 · CD · 开播状态决定做哪些</text>
+        <path d="M 698 952 Q 690 950 684 946" fill="none" stroke="rgba(45,49,66,0.40)" stroke-width="1" stroke-dasharray="4,3"/>
+        <circle cx="684" cy="946" r="2" fill="#2d3142"/>
+
+        <!-- 图例 -->
+        <line x1="40" y1="1168" x2="1080" y2="1168" stroke="rgba(45,49,66,0.10)" stroke-width="1"/>
+        <rect x="40" y="1188" width="36" height="16" rx="8" fill="#ffffff" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="86" y="1201" fill="#4f5d75" font-size="12" font-weight="500" font-family="'Geist','Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif">开始 / 触发</text>
+        <rect x="196" y="1188" width="36" height="16" rx="4" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="242" y="1201" fill="#4f5d75" font-size="12" font-weight="500" font-family="'Geist','Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif">任务 / 步骤</text>
+        <line x1="374" y1="1196" x2="406" y2="1196" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <text x="414" y="1201" fill="#4f5d75" font-size="12" font-weight="500" font-family="'Geist','Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif">移交 / 循环</text>
+        <rect x="534" y="1188" width="36" height="16" rx="4" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="580" y="1201" fill="#4f5d75" font-size="12" font-weight="500" font-family="'Geist','Noto Sans SC','PingFang SC','Microsoft YaHei',sans-serif">重点任务</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>
