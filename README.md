@@ -21,8 +21,8 @@ B 站粉丝团任务自动化：弹幕打卡、点赞、观看挂机，前后端
 
 ## 文档
 
-- [开工计划.md](开工计划.md) — 架构、接口规格（含心跳逆向规格）、风险决策
-- [分步实现计划.md](分步实现计划.md) — 分步任务、验收标准、提交点
+- [docs/开工计划.md](docs/开工计划.md) — 架构、接口规格（含心跳逆向规格）、风险决策
+- [docs/分步实现计划.md](docs/分步实现计划.md) — 分步任务、验收标准、提交点
 
 ## 开发
 
@@ -36,3 +36,13 @@ uv run uvicorn main:app --port 5700
 ```bash
 cd panel && npm install && npm run build
 ```
+
+## 构建 exe
+
+需要 Node.js 与 uv：
+
+```bash
+build.bat
+```
+
+产物在 `dist/fans-medal.exe`，首次运行在其同目录生成 settings.json / store.json / logs/。
