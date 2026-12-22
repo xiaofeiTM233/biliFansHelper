@@ -1,7 +1,8 @@
 # scripts/verify_scheduler.py
 import asyncio
 import sys
-from datetime import datetime, time as dtime
+from datetime import datetime
+from datetime import time as dtime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -23,6 +24,12 @@ class StubApi:
     async def login_verify(self):
         return {"mid": 42, "name": "验收号"}
 
+    async def get_room_status_by_uids(self, uids):
+        return {
+            str(uid): {"uid": uid, "live_status": 1 if uid == 2002 else 0}
+            for uid in uids
+        }
+
     async def get_fans_medals(self):
         for medal in self.medal_pages:
             yield medal
@@ -31,9 +38,17 @@ class StubApi:
         return {
             "reach_free_intimacy_limit": False,
             "task_info": [
-                {"jump_type": "sendDanmu", "sub_title": "每日上限 0/10", "is_done": False},
+                {
+                    "jump_type": "sendDanmu",
+                    "sub_title": "每日上限 0/10",
+                    "is_done": False,
+                },
                 {"jump_type": "like", "sub_title": "每日上限 0/10", "is_done": False},
-                {"jump_type": "watchLive", "sub_title": "每日上限 0/10", "is_done": False},
+                {
+                    "jump_type": "watchLive",
+                    "sub_title": "每日上限 0/10",
+                    "is_done": False,
+                },
             ],
         }
 
@@ -49,10 +64,16 @@ async def main() -> None:
     settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2)
     stub = StubApi()
     stub.medal_pages = [
-        {"room_info": {"room_id": 100}, "anchor_info": {"nick_name": "未播", "live_status": 0},
-         "medal": {"target_id": 1001, "level": 10, "today_feed": 0}},
-        {"room_info": {"room_id": 200}, "anchor_info": {"nick_name": "开播", "live_status": 1},
-         "medal": {"target_id": 2002, "level": 10, "today_feed": 0}},
+        {
+            "room_info": {"room_id": 100},
+            "anchor_info": {"nick_name": "未播", "live_status": 0},
+            "medal": {"target_id": 1001, "level": 10, "today_feed": 0},
+        },
+        {
+            "room_info": {"room_id": 200},
+            "anchor_info": {"nick_name": "开播", "live_status": 1},
+            "medal": {"target_id": 2002, "level": 10, "today_feed": 0},
+        },
     ]
 
     worker = AccountWorker("验收号", "ak", None, settings)

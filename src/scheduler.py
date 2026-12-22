@@ -2,7 +2,8 @@
 import asyncio
 import random
 import re
-from datetime import date, datetime, time as dtime
+from datetime import date, datetime
+from datetime import time as dtime
 
 import aiohttp
 from pydantic import BaseModel, Field
@@ -67,11 +68,16 @@ class AccountState:
         state.today_feed = info.get("today_feed", state.today_feed)
         state.intimacy = info.get("intimacy", state.intimacy)
         state.next_intimacy = info.get("next_intimacy", state.next_intimacy)
-        # panel 的开播字段名随版本变动，依次尝试
-        for key in ("live_status", "is_alive_room", "is_alive"):
-            if key in anchor:
-                value = anchor[key]
-                state.live_status = int(value) if not isinstance(value, bool) else int(value)
+        # panel 条目可能在 room_info 或 anchor_info 携带开播字段，缺失时由批量接口补齐
+        for source in (medal.get("room_info") or {}, anchor):
+            found = False
+            for key in ("live_status", "liveStatus", "is_alive_room", "is_alive"):
+                if key in source:
+                    # bool 是 int 子类，直接取整即可覆盖 True/False 的情形
+                    state.live_status = int(source[key])
+                    found = True
+                    break
+            if found:
                 break
         state.day = date.today().isoformat()
 
@@ -90,7 +96,10 @@ class AccountState:
             progress = TaskProgress(done=bool(task.get("is_done")))
             matched = _TASK_PROGRESS.search(task.get("sub_title") or "")
             if matched:
-                progress.got, progress.limit = int(matched.group(1)), int(matched.group(2))
+                progress.got, progress.limit = (
+                    int(matched.group(1)),
+                    int(matched.group(2)),
+                )
             state.tasks[jump_type] = progress
         state.day = date.today().isoformat()
 
@@ -102,7 +111,10 @@ class AccountState:
                 continue
             if state.reach_free_limit:
                 continue
-            if settings.min_intimacy_threshold and state.today_feed >= settings.min_intimacy_threshold:
+            if (
+                settings.min_intimacy_threshold
+                and state.today_feed >= settings.min_intimacy_threshold
+            ):
                 continue
             if settings.whitelist and state.anchor_id not in settings.whitelist:
                 continue
@@ -154,6 +166,7 @@ class AccountWorker:
         # 全量建档与回填：首启与跨天重置后使用
         async for medal in self.api.get_fans_medals():
             self.state.apply_panel_medal(medal)
+        await self._refresh_live_status()
         for room in list(self.state.rooms.values()):
             await self._fetch_task_panel(room.room_id, room.anchor_id)
 
@@ -164,6 +177,32 @@ class AccountWorker:
         except BiliApiError as e:
             logger.warning(f"[{self.state.name}] 任务面板查询失败 room={room_id}: {e}")
 
+    async def _refresh_live_status(self) -> None:
+        # 开播状态以批量接口为准，panel 条目里经常没有该字段
+        by_anchor: dict[int, list[RoomState]] = {}
+        for room in self.state.rooms.values():
+            if room.anchor_id:
+                by_anchor.setdefault(room.anchor_id, []).append(room)
+        uids = list(by_anchor)
+        for start in range(0, len(uids), 30):
+            chunk = uids[start : start + 30]
+            try:
+                data = await self.api.get_room_status_by_uids(chunk)
+            except (TimeoutError, BiliApiError, aiohttp.ClientError) as e:
+                logger.warning(f"[{self.state.name}] 开播状态查询失败: {e}")
+                continue
+            items = data.values() if isinstance(data, dict) else data
+            for item in items or []:
+                if not isinstance(item, dict):
+                    continue
+                try:
+                    uid = int(item.get("uid", 0))
+                    live_status = int(item.get("live_status", 0))
+                except (TypeError, ValueError):
+                    continue
+                for room in by_anchor.get(uid, []):
+                    room.live_status = live_status
+
     async def refresh(self, room_id: int | None = None) -> None:
         # 刷新即上一轮的复检：panel 更新开播与亲密度，仅对未满或指定房间回填任务面板
         self.state.reset_if_new_day()
@@ -172,6 +211,7 @@ class AccountWorker:
             return
         async for medal in self.api.get_fans_medals():
             self.state.apply_panel_medal(medal)
+        await self._refresh_live_status()
         if room_id is not None:
             room = self.state.rooms.get(room_id)
             if room:

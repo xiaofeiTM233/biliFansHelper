@@ -229,6 +229,13 @@ class BiliApi:
                 break
             page += 1
 
+    async def get_room_status_by_uids(self, uids: list[int]) -> dict:
+        # 批量开播状态：web 接口无鉴权，uids[] 重复参数；返回以 uid 为键的字典
+        url = f"{LIVE_API}/room/v1/Room/get_status_info_by_uids"
+        params = [("uids[]", str(uid)) for uid in uids]
+        payload = await self._request("GET", url, params=params)
+        return payload.get("data") or {}
+
     async def get_activated_medal_info(self, room_id: int, target_id: int) -> dict:
         # 任务面板：有粉丝牌即可查，与佩戴状态无关；APP 签名直调
         url = f"{LIVE_API}/xlive/app-ucenter/v1/fansMedal/GetActivatedMedalInfo"
