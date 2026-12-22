@@ -2,7 +2,8 @@
 import asyncio
 import hashlib
 import json
-from typing import Any, Optional
+import time
+from typing import Any, AsyncGenerator, Optional
 from urllib.parse import urlencode
 
 import aiohttp
@@ -93,9 +94,54 @@ class BiliApi:
         return {}
 
     def _signed(self, params: dict) -> dict:
+        # 全接口统一带 ts 与登录凭证后签名
         return app_sign({
             "access_key": self.access_key,
             "actionKey": "appkey",
             "appkey": APPKEY,
+            "ts": int(time.time()),
             **params,
         })
+
+    # ---------- 查询类 ----------
+
+    async def login_verify(self) -> dict:
+        url = f"{APP_API}/x/v2/account/mine"
+        return await self._request("GET", url, params=self._signed({}))
+
+    async def get_fans_medals(self) -> AsyncGenerator[dict, None]:
+        # panel 分页拉全；首页 special_list 为佩戴中牌子，与列表一并产出避免遗漏
+        url = f"{LIVE_API}/xlive/app-ucenter/v1/fansMedal/panel"
+        page = 1
+        first = True
+        while True:
+            data = await self._request("GET", url, params=self._signed({"page": page, "page_size": 50}))
+            if first and data.get("special_list"):
+                for item in data["special_list"]:
+                    yield item
+            first = False
+            items = data.get("list") or []
+            for item in items:
+                yield item
+            if not items:
+                break
+            page += 1
+
+    async def get_activated_medal_info(self, room_id: int, target_id: int) -> dict:
+        # 任务面板：有粉丝牌即可查，与佩戴状态无关；APP 签名直调
+        url = f"{LIVE_API}/xlive/app-ucenter/v1/fansMedal/GetActivatedMedalInfo"
+        params = self._signed({
+            "build": 7000000,
+            "mobi_app": "android",
+            "platform": "android",
+            "room_id": room_id,
+            "scene": "club",
+            "target_id": target_id,
+        })
+        return await self._request("GET", url, params=params)
+
+    async def get_info_by_room(self, room_id: int) -> dict:
+        # 房间详情：心跳会话的分区与 up_session 来源
+        url = f"{LIVE_API}/xlive/app-room/v1/index/getInfoByRoom"
+        params = self._signed({"room_id": room_id, "jump_from": 30000})
+        return await self._request("GET", url, params=params)
