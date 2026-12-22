@@ -28,9 +28,25 @@ class Settings(BaseModel):
     whitelist: list[int] = Field(default_factory=list)
     blacklist: list[int] = Field(default_factory=list)
     # 弹幕触发时刻（HH:MM），命中即执行一轮弹幕任务
-    danmaku_times: list[str] = Field(default_factory=lambda: ["04:00", "10:00", "18:00"])
+    danmaku_times: list[str] = Field(
+        default_factory=lambda: ["04:00", "10:00", "18:00"]
+    )
     # 状态刷新轮询间隔秒
     interval: int = Field(default=120, ge=10)
+
+
+# 支持按账号覆盖的配置项（interval 与 danmaku_times 仍由全局调度控制）
+ACCOUNT_OVERRIDE_FIELDS = (
+    "like_cd",
+    "danmaku_cd",
+    "danmaku_count",
+    "danmaku_total",
+    "watchinglive",
+    "watchinglive_cd",
+    "min_intimacy_threshold",
+    "whitelist",
+    "blacklist",
+)
 
 
 def load_settings() -> Settings:

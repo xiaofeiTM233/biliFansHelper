@@ -143,18 +143,39 @@ LIKE_TOTAL = 300
 class AccountWorker:
     # 单账号执行体：固定流程建表、任务执行与观看会话维护
 
-    def __init__(self, name: str, access_key: str, session: aiohttp.ClientSession, settings: Settings):
-        self.settings = settings
+    def __init__(
+        self,
+        name: str,
+        access_key: str,
+        session: aiohttp.ClientSession,
+        settings: Settings,
+        *,
+        uid: int = 0,
+        overrides: dict | None = None,
+        enabled: bool = True,
+    ):
+        self.access_key = access_key
+        self.global_settings = settings
+        self.overrides = dict(overrides or {})
+        self.settings = self._merged_settings()
+        self.enabled = enabled
         self.api = BiliApi(access_key, session)
         self.state = AccountState(name)
-        self.uid = 0
+        self.uid = uid
         self.watch_tasks: dict[int, asyncio.Task] = {}
         self.like_tasks: dict[int, asyncio.Task] = {}
+
+    def _merged_settings(self) -> Settings:
+        return Settings(**{**self.global_settings.model_dump(), **self.overrides})
+
+    def refresh_settings(self) -> None:
+        # 全局设置或账号级覆盖变更后重建该账号的有效配置
+        self.settings = self._merged_settings()
 
     async def bootstrap(self) -> None:
         # 固定流程：登录验证 → panel 建档 → 逐房间任务面板回填
         mine = await self.api.login_verify()
-        self.uid = mine.get("mid", 0)
+        self.uid = int(mine.get("mid") or self.uid or 0)
         self.state.name = mine.get("name") or self.state.name
         await self._fill_all_tasks()
         pending = self.state.pending_rooms(self.settings)
@@ -237,12 +258,20 @@ class AccountWorker:
         for room in targets:
             progress = room.tasks.get("sendDanmu")
             # 面板缺失时按单轮条数发送
-            remain = progress.limit - progress.got if progress else self.settings.danmaku_count
+            remain = (
+                progress.limit - progress.got
+                if progress
+                else self.settings.danmaku_count
+            )
             for _ in range(min(self.settings.danmaku_count, max(remain, 0))):
                 try:
-                    await self.api.send_danmaku(room.room_id, random.choice(DANMAKU_POOL))
+                    await self.api.send_danmaku(
+                        room.room_id, random.choice(DANMAKU_POOL)
+                    )
                 except BiliApiError as e:
-                    logger.warning(f"[{self.state.name}] 弹幕发送失败 room={room.room_id}: {e}")
+                    logger.warning(
+                        f"[{self.state.name}] 弹幕发送失败 room={room.room_id}: {e}"
+                    )
                     break
                 await asyncio.sleep(self.settings.danmaku_cd)
 
@@ -263,7 +292,9 @@ class AccountWorker:
             self.like_tasks[room.room_id] = asyncio.create_task(self._like_room(room))
             started += 1
         if started:
-            logger.info(f"[{self.state.name}] 点赞任务开始：{started} 个房间各 {LIKE_TOTAL} 次")
+            logger.info(
+                f"[{self.state.name}] 点赞任务开始：{started} 个房间各 {LIKE_TOTAL} 次"
+            )
 
     async def _like_room(self, room: RoomState) -> None:
         for _ in range(LIKE_TOTAL):
@@ -312,7 +343,9 @@ class AccountWorker:
             )
             await self.api.mobile_entry(session)
         except (BiliApiError, HeartbeatSignUnavailable) as e:
-            logger.warning(f"[{self.state.name}] 观看会话建立失败 room={room.room_id}: {e}")
+            logger.warning(
+                f"[{self.state.name}] 观看会话建立失败 room={room.room_id}: {e}"
+            )
             return
         while True:
             await asyncio.sleep(self.settings.watchinglive_cd)
@@ -328,7 +361,9 @@ class AccountWorker:
                 break
             except BiliApiError as e:
                 if e.code in (1012001, 1012002, 1012003):
-                    logger.warning(f"[{self.state.name}] 心跳风控终止 room={room.room_id}: {e}")
+                    logger.warning(
+                        f"[{self.state.name}] 心跳风控终止 room={room.room_id}: {e}"
+                    )
                     break
                 raise
 
@@ -343,8 +378,32 @@ class Scheduler:
         self._rounding = False
         self._danmaku_fired: set[str] = set()
 
-    def add_account(self, name: str, access_key: str, session: aiohttp.ClientSession) -> None:
-        self.workers.append(AccountWorker(name, access_key, session, self.settings))
+    def add_account(
+        self,
+        name: str,
+        access_key: str,
+        session: aiohttp.ClientSession,
+        *,
+        uid: int = 0,
+        overrides: dict | None = None,
+        enabled: bool = True,
+    ) -> AccountWorker:
+        worker = AccountWorker(
+            name,
+            access_key,
+            session,
+            self.settings,
+            uid=uid,
+            overrides=overrides,
+            enabled=enabled,
+        )
+        self.workers.append(worker)
+        return worker
+
+    def refresh_settings(self) -> None:
+        # 全局配置变更后同步到各账号，账号级覆盖继续生效
+        for worker in self.workers:
+            worker.refresh_settings()
 
     async def bootstrap_all(self) -> None:
         for worker in self.workers:
@@ -359,7 +418,10 @@ class Scheduler:
         self._danmaku_fired = {k for k in self._danmaku_fired if k.startswith(today)}
         for t in self.settings.danmaku_times:
             hour, minute = (int(x) for x in t.split(":"))
-            if now >= datetime.combine(now.date(), dtime(hour, minute)) and f"{today} {t}" not in self._danmaku_fired:
+            if (
+                now >= datetime.combine(now.date(), dtime(hour, minute))
+                and f"{today} {t}" not in self._danmaku_fired
+            ):
                 self._danmaku_fired.add(f"{today} {t}")
                 return True
         return False
@@ -381,6 +443,9 @@ class Scheduler:
                 if account is not None and worker.state.name != account:
                     continue
                 if room_id is not None and room_id not in worker.state.rooms:
+                    continue
+                if not worker.enabled:
+                    logger.info(f"[{worker.state.name}] 账号已停用，忽略手动任务")
                     continue
                 try:
                     await worker.refresh(room_id=room_id)
@@ -411,6 +476,8 @@ class Scheduler:
         self._rounding = True
         try:
             for worker in self.workers:
+                if not worker.enabled:
+                    continue
                 try:
                     await worker.refresh()
                     if danmaku:
