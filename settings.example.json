@@ -1,0 +1,13 @@
+{
+  "like_cd": 2,
+  "danmaku_cd": 10,
+  "danmaku_count": 5,
+  "danmaku_total": 10,
+  "watchinglive": true,
+  "watchinglive_cd": 60,
+  "min_intimacy_threshold": 0,
+  "whitelist": [],
+  "blacklist": [],
+  "danmaku_times": ["04:00", "10:00", "18:00"],
+  "interval": 120
+}
