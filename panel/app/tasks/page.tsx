@@ -39,6 +39,28 @@ const STATUS_META: Record<RoomStatus, { color: string; label: string }> = {
   skipped: { color: "default", label: "已跳过" },
 };
 
+const TASK_PARAM: Record<string, string> = {
+  sendDanmu: "danmaku",
+  like: "like",
+  watchLive: "watch",
+};
+
+function canRunTask(room: Room, type: string, settings: Settings | null): boolean {
+  if (roomStatus(room, settings) !== "pending") return false;
+  const progress = room.tasks[type];
+  if (!progress || progress.done) return false;
+  if (type === "sendDanmu") {
+    return room.live_status !== 1 && (settings?.danmaku_count ?? 1) !== 0;
+  }
+  if (type === "like") {
+    return room.live_status === 1 && settings?.like_cd !== -1;
+  }
+  if (type === "watchLive") {
+    return room.live_status === 1 && (settings?.watchinglive ?? true);
+  }
+  return false;
+}
+
 function TaskCell({ room, type }: { room: Room; type: string }) {
   const { token } = theme.useToken();
   const progress = room.tasks[type];
@@ -62,7 +84,7 @@ function TaskCell({ room, type }: { room: Room; type: string }) {
   const percent = progress.limit ? Math.min(100, (progress.got / progress.limit) * 100) : 0;
   return (
     <Flex align="center" gap={8}>
-      <Progress percent={percent} showInfo={false} size="small" style={{ width: 56, margin: 0 }} />
+      <Progress percent={percent} showInfo={false} size="small" style={{ width: 44, margin: 0 }} />
       <Typography.Text type="secondary" style={{ fontSize: 12, fontVariantNumeric: "tabular-nums" }}>
         {progress.got}/{progress.limit}
       </Typography.Text>
@@ -105,7 +127,7 @@ function AccountCard({
   status?: AccountStatus;
   settings: Settings | null;
   running: string | null;
-  onRun: (account: string, room: Room) => void;
+  onRun: (account: string, room: Room, task: string) => void;
 }) {
   const { token } = theme.useToken();
   const liveCount = account.rooms.filter((room) => room.live_status === 1).length;
@@ -121,7 +143,7 @@ function AccountCard({
     {
       title: "主播",
       key: "anchor",
-      width: 190,
+      width: 180,
       render: (_, room) => (
         <Flex align="center" gap={10}>
           <Avatar
@@ -153,7 +175,7 @@ function AccountCard({
     {
       title: "等级",
       dataIndex: "medal_level",
-      width: 80,
+      width: 75,
       render: (value: number) => (
         <Tag color={value >= 120 ? "warning" : undefined}>Lv.{value}</Tag>
       ),
@@ -161,7 +183,7 @@ function AccountCard({
     {
       title: "开播",
       dataIndex: "live_status",
-      width: 90,
+      width: 86,
       render: (value: number) =>
         value === 1 ? (
           <span
@@ -192,19 +214,42 @@ function AccountCard({
     {
       title: "今日亲密度",
       key: "feed",
-      width: 220,
+      width: 200,
       render: (_, room) => <FeedCell room={room} />,
     },
     ...TASK_TYPES.map((type) => ({
       title: TASK_LABELS[type],
       key: type,
-      width: 120,
-      render: (_: unknown, room: Room) => <TaskCell room={room} type={type} />,
+      width: 150,
+      render: (_: unknown, room: Room) => {
+        const progress = room.tasks[type];
+        const canRun = canRunTask(room, type, settings);
+        const showButton = !!progress && !progress.done && roomStatus(room, settings) !== "max";
+        const taskParam = TASK_PARAM[type];
+        const key = `${account.account}-${room.room_id}-${taskParam}`;
+        return (
+          <Flex align="center" gap={6}>
+            <TaskCell room={room} type={type} />
+            {showButton && (
+              <Button
+                size="small"
+                loading={running === key}
+                disabled={!canRun}
+                title={canRun ? `执行${TASK_LABELS[type]}任务` : "当前开播状态或配置不适用该任务"}
+                style={{ padding: "0 6px", fontSize: 12 }}
+                onClick={() => onRun(account.account, room, taskParam)}
+              >
+                执行
+              </Button>
+            )}
+          </Flex>
+        );
+      },
     })),
     {
       title: "状态",
       key: "status",
-      width: 90,
+      width: 84,
       render: (_, room) => {
         const st = roomStatus(room, settings);
         return <Tag color={STATUS_META[st].color}>{STATUS_META[st].label}</Tag>;
@@ -213,16 +258,21 @@ function AccountCard({
     {
       title: "操作",
       key: "action",
-      width: 80,
+      width: 94,
       render: (_, room) => {
         const st = roomStatus(room, settings);
         if (st !== "pending") {
           return <Typography.Text type="secondary">—</Typography.Text>;
         }
-        const key = `${account.account}-${room.room_id}`;
+        const key = `${account.account}-${room.room_id}-all`;
         return (
-          <Button size="small" loading={running === key} onClick={() => onRun(account.account, room)}>
-            执行
+          <Button
+            size="small"
+            loading={running === key}
+            style={{ padding: "0 6px", fontSize: 12 }}
+            onClick={() => onRun(account.account, room, "all")}
+          >
+            全部执行
           </Button>
         );
       },
@@ -252,7 +302,7 @@ function AccountCard({
         columns={columns}
         dataSource={account.rooms}
         pagination={false}
-        scroll={{ x: 1090 }}
+        scroll={{ x: 1169 }}
       />
     </Card>
   );
@@ -318,12 +368,18 @@ export default function TasksPage() {
     trigger({ task, account: scopedAccount }, task, label);
   };
 
-  const runRoom = (account: string, room: Room) => {
-    const key = `${account}-${room.room_id}`;
+  const runTask = (account: string, room: Room, task: string) => {
+    const key = `${account}-${room.room_id}-${task}`;
+    const labels: Record<string, string> = {
+      all: "待做任务",
+      danmaku: "弹幕任务",
+      like: "点赞任务",
+      watch: "观看任务",
+    };
     trigger(
-      { task: "all", account, room_id: room.room_id },
+      { task, account, room_id: room.room_id },
       key,
-      `${room.nick} 的待做任务`
+      `${room.nick} 的${labels[task] ?? "待做任务"}`
     );
   };
 
@@ -480,7 +536,7 @@ export default function TasksPage() {
           status={status.find((item) => item.account === account.account)}
           settings={settings}
           running={running}
-          onRun={runRoom}
+          onRun={runTask}
         />
       ))}
     </Flex>
