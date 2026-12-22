@@ -82,6 +82,26 @@ async def main() -> None:
     early = datetime.combine(datetime.now().date(), dtime(3, 59))
     assert scheduler.check_danmaku_trigger(early) is False
 
+    # 单房间过滤：弹幕只给指定房间，点赞按房间后台执行
+    stub.danmaku_sent.clear()
+    await worker.run_danmaku(room_id=200)
+    assert stub.danmaku_sent == []
+    await worker.run_danmaku(room_id=100)
+    assert {room for room, _ in stub.danmaku_sent} == {100}
+
+    worker.start_like(room_id=100)
+    assert not worker.like_tasks
+    worker.start_like(room_id=200)
+    assert 200 in worker.like_tasks and 100 not in worker.like_tasks
+    await worker.like_tasks[200]
+    assert len(stub.likes) == 300 and set(stub.likes) == {200}
+
+    # 手动任务入口：按账号与房间单独执行
+    scheduler.workers.append(worker)
+    stub.danmaku_sent.clear()
+    await scheduler.run_tasks_now("danmaku", account="验收号", room_id=100)
+    assert {room for room, _ in stub.danmaku_sent} == {100}
+
     print("verify scheduler: OK")
 
 

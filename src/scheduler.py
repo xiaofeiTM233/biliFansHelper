@@ -7,7 +7,7 @@ from datetime import date, datetime, time as dtime
 import aiohttp
 from pydantic import BaseModel, Field
 
-from .api import BiliApi, BiliApiError, HeartbeatSession
+from .api import BiliApi, BiliApiError, HeartbeatSession, HeartbeatSignUnavailable
 from .config import Settings
 from .log import logger
 
@@ -137,7 +137,7 @@ class AccountWorker:
         self.state = AccountState(name)
         self.uid = 0
         self.watch_tasks: dict[int, asyncio.Task] = {}
-        self.like_task: asyncio.Task | None = None
+        self.like_tasks: dict[int, asyncio.Task] = {}
 
     async def bootstrap(self) -> None:
         # 固定流程：登录验证 → panel 建档 → 逐房间任务面板回填
@@ -164,25 +164,32 @@ class AccountWorker:
         except BiliApiError as e:
             logger.warning(f"[{self.state.name}] 任务面板查询失败 room={room_id}: {e}")
 
-    async def refresh(self) -> None:
-        # 刷新即上一轮的复检：panel 更新开播与亲密度，仅对未满房间回填任务面板
+    async def refresh(self, room_id: int | None = None) -> None:
+        # 刷新即上一轮的复检：panel 更新开播与亲密度，仅对未满或指定房间回填任务面板
         self.state.reset_if_new_day()
         if not self.state.rooms:
             await self._fill_all_tasks()
             return
         async for medal in self.api.get_fans_medals():
             self.state.apply_panel_medal(medal)
+        if room_id is not None:
+            room = self.state.rooms.get(room_id)
+            if room:
+                await self._fetch_task_panel(room.room_id, room.anchor_id)
+            return
         for room in self.state.pending_rooms(self.settings):
             await self._fetch_task_panel(room.room_id, room.anchor_id)
 
-    async def run_danmaku(self) -> None:
-        # 弹幕时刻专项：未开播的待做房间发满单轮条数，间隔 danmaku_cd
+    async def run_danmaku(self, room_id: int | None = None) -> None:
+        # 弹幕任务：未开播的待做房间发满单轮条数，间隔 danmaku_cd，可按房间单独执行
         if self.settings.danmaku_count == 0:
             return
         targets = [
             r
             for r in self.state.pending_rooms(self.settings)
-            if r.live_status != 1 and not r.tasks.get("sendDanmu", TaskProgress(done=True)).done
+            if (room_id is None or r.room_id == room_id)
+            and r.live_status != 1
+            and not r.tasks.get("sendDanmu", TaskProgress(done=True)).done
         ]
         if not targets:
             return
@@ -199,40 +206,41 @@ class AccountWorker:
                     break
                 await asyncio.sleep(self.settings.danmaku_cd)
 
-    def start_like(self) -> None:
-        # 点赞后台任务：开播中的待做房间各 300 次，房间间并发，已在跑则跳过；like_cd=-1 表示关闭
+    def start_like(self, room_id: int | None = None) -> None:
+        # 点赞后台任务：开播中的待做房间各 300 次，按房间跟踪；like_cd=-1 表示关闭
         if self.settings.like_cd == -1:
             return
-        if self.like_task and not self.like_task.done():
-            return
-        targets = [
-            r
-            for r in self.state.pending_rooms(self.settings)
-            if r.live_status == 1 and not r.tasks.get("like", TaskProgress(done=True)).done
-        ]
-        if not targets:
-            return
-        self.like_task = asyncio.create_task(self._like_loop(targets))
+        started = 0
+        for room in self.state.pending_rooms(self.settings):
+            if room_id is not None and room.room_id != room_id:
+                continue
+            progress = room.tasks.get("like")
+            if room.live_status != 1 or progress is None or progress.done:
+                continue
+            existed = self.like_tasks.get(room.room_id)
+            if existed and not existed.done():
+                continue
+            self.like_tasks[room.room_id] = asyncio.create_task(self._like_room(room))
+            started += 1
+        if started:
+            logger.info(f"[{self.state.name}] 点赞任务开始：{started} 个房间各 {LIKE_TOTAL} 次")
 
-    async def _like_loop(self, targets: list[RoomState]) -> None:
-        logger.info(f"[{self.state.name}] 点赞任务开始：{len(targets)} 个房间各 {LIKE_TOTAL} 次")
+    async def _like_room(self, room: RoomState) -> None:
+        for _ in range(LIKE_TOTAL):
+            try:
+                await self.api.like_interact_v3(room.room_id, room.anchor_id, self.uid)
+            except BiliApiError as e:
+                logger.warning(f"[{self.state.name}] 点赞失败 room={room.room_id}: {e}")
+                return
+            await asyncio.sleep(self.settings.like_cd)
 
-        async def one(room: RoomState) -> None:
-            for _ in range(LIKE_TOTAL):
-                try:
-                    await self.api.like_interact_v3(room.room_id, room.anchor_id, self.uid)
-                except BiliApiError as e:
-                    logger.warning(f"[{self.state.name}] 点赞失败 room={room.room_id}: {e}")
-                    return
-                await asyncio.sleep(self.settings.like_cd)
-
-        await asyncio.gather(*(one(room) for room in targets))
-
-    def ensure_watch(self) -> None:
-        # 开播中的待做房间补建心跳会话；已建或已完成跳过
+    def ensure_watch(self, room_id: int | None = None) -> None:
+        # 开播中的待做房间补建心跳会话；已建或已完成跳过，可按房间单独执行
         if not self.settings.watchinglive:
             return
         for room in self.state.pending_rooms(self.settings):
+            if room_id is not None and room.room_id != room_id:
+                continue
             progress = room.tasks.get("watchLive")
             if room.live_status != 1 or progress is None or progress.done:
                 continue
@@ -246,8 +254,9 @@ class AccountWorker:
         for task in self.watch_tasks.values():
             task.cancel()
         self.watch_tasks.clear()
-        if self.like_task and not self.like_task.done():
-            self.like_task.cancel()
+        for task in self.like_tasks.values():
+            task.cancel()
+        self.like_tasks.clear()
 
     async def _watch_loop(self, room: RoomState) -> None:
         # 会话内每 60s 一包；下播、完成、风控码即终止
@@ -318,6 +327,35 @@ class Scheduler:
     async def run_round_now(self) -> None:
         # 手动触发一轮：与 interval 轮同路径，避开防重入标记的并发问题由调用方控制
         await self._run_round(danmaku=False)
+
+    async def run_tasks_now(
+        self,
+        task: str = "all",
+        account: str | None = None,
+        room_id: int | None = None,
+    ) -> None:
+        # 手动执行：按任务类型/账号/房间过滤，先刷新状态再路由执行
+        self._rounding = True
+        try:
+            for worker in self.workers:
+                if account is not None and worker.state.name != account:
+                    continue
+                if room_id is not None and room_id not in worker.state.rooms:
+                    continue
+                try:
+                    await worker.refresh(room_id=room_id)
+                    if task in ("all", "like"):
+                        worker.start_like(room_id=room_id)
+                    if task in ("all", "watch"):
+                        worker.ensure_watch(room_id=room_id)
+                    if task in ("all", "danmaku"):
+                        await worker.run_danmaku(room_id=room_id)
+                except BiliApiError as e:
+                    logger.error(f"[{worker.state.name}] 手动任务失败: {e}")
+            scope = f"{task}/{account or '全部账号'}/{room_id or '全部房间'}"
+            logger.info(f"手动任务完成：{scope}")
+        finally:
+            self._rounding = False
 
     async def run_forever(self) -> None:
         while True:

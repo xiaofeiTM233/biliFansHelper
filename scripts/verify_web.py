@@ -28,8 +28,11 @@ def main() -> None:
         client.put("/api/settings", json={"like_cd": 2})
         assert client.put("/api/settings", json={"nope": 1}).status_code == 400
 
-        # 手动触发一轮
+        # 手动触发一轮与按任务类型/房间单独执行
         assert client.post("/api/tasks/run").json() == {"started": True}
+        assert client.post("/api/tasks/run", json={"task": "danmaku"}).json() == {"started": True}
+        assert client.post("/api/tasks/run", json={"task": "like", "room_id": 1}).json() == {"started": True}
+        assert client.post("/api/tasks/run", json={"task": "bad"}).status_code == 422
 
         # 日志拉取
         logs = client.get("/api/logs").json()

@@ -2,12 +2,13 @@
 import asyncio
 import json
 from contextlib import asynccontextmanager
+from typing import Literal
 
 import aiohttp
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from src.config import Settings, load_settings, save_settings
 from src.log import get_recent_logs, setup_logging
@@ -36,6 +37,12 @@ def mask_key(access_key: str) -> str:
     if len(access_key) > 8:
         return f"{access_key[:4]}****{access_key[-4:]}"
     return "****"
+
+
+class TaskRunRequest(BaseModel):
+    task: Literal["all", "danmaku", "like", "watch"] = "all"
+    account: str | None = None
+    room_id: int | None = None
 
 
 scheduler = Scheduler(load_settings())
@@ -82,15 +89,18 @@ async def get_status() -> list[dict]:
             "pending_danmaku": worker.state.pending_count("sendDanmu"),
             "pending_like": worker.state.pending_count("like"),
             "pending_watch": worker.state.pending_count("watchLive"),
+            "live": sum(1 for room in worker.state.rooms.values() if room.live_status == 1),
+            "watching": sum(1 for task in worker.watch_tasks.values() if not task.done()),
         }
         for worker in scheduler.workers
     ]
 
 
 @app.post("/api/tasks/run")
-async def run_tasks() -> dict:
-    # 手动触发一轮，不等待完成
-    asyncio.create_task(scheduler.run_round_now())
+async def run_tasks(payload: TaskRunRequest | None = None) -> dict:
+    # 手动触发：默认全量一轮，可按任务类型、账号、房间单独执行
+    req = payload or TaskRunRequest()
+    asyncio.create_task(scheduler.run_tasks_now(req.task, req.account, req.room_id))
     return {"started": True}
 
 
@@ -168,6 +178,10 @@ if PANEL_DIR.exists():
     @app.get("/logs", include_in_schema=False)
     async def logs_page() -> FileResponse:
         return FileResponse(PANEL_DIR / "logs.html")
+
+    @app.get("/tasks", include_in_schema=False)
+    async def tasks_page() -> FileResponse:
+        return FileResponse(PANEL_DIR / "tasks.html")
 
     app.mount("/", StaticFiles(directory=str(PANEL_DIR), html=True), name="panel")
 
