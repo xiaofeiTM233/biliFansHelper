@@ -241,6 +241,14 @@ class AccountWorker:
                 continue
             self.watch_tasks[room.room_id] = asyncio.create_task(self._watch_loop(room))
 
+    def stop(self) -> None:
+        # 账号移除时取消全部后台任务
+        for task in self.watch_tasks.values():
+            task.cancel()
+        self.watch_tasks.clear()
+        if self.like_task and not self.like_task.done():
+            self.like_task.cancel()
+
     async def _watch_loop(self, room: RoomState) -> None:
         # 会话内每 60s 一包；下播、完成、风控码即终止
         try:
@@ -282,6 +290,7 @@ class Scheduler:
     def __init__(self, settings: Settings):
         self.settings = settings
         self.workers: list[AccountWorker] = []
+        self.http_session: aiohttp.ClientSession | None = None
         self._rounding = False
         self._danmaku_fired: set[str] = set()
 
@@ -305,6 +314,10 @@ class Scheduler:
                 self._danmaku_fired.add(f"{today} {t}")
                 return True
         return False
+
+    async def run_round_now(self) -> None:
+        # 手动触发一轮：与 interval 轮同路径，避开防重入标记的并发问题由调用方控制
+        await self._run_round(danmaku=False)
 
     async def run_forever(self) -> None:
         while True:

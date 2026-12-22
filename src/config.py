@@ -4,12 +4,14 @@ import os
 import tempfile
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 SETTINGS_PATH = Path("settings.json")
 
 
 class Settings(BaseModel):
+    # 赋值即校验，供 PUT /api/settings 部分更新使用
+    model_config = ConfigDict(validate_assignment=True)
     # 点赞间隔秒，-1 表示关闭；点赞总量固定 300 次（30x10）不进配置
     like_cd: int = Field(default=2, ge=-1)
     # 弹幕间隔秒、单轮条数、每房间每日总条数

@@ -10,3 +10,8 @@ dependencies = [
     "pydantic>=2.7",
     "loguru>=0.7",
 ]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+]
