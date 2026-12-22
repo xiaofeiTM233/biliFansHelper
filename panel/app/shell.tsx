@@ -1,21 +1,150 @@
 "use client";
 
-import { Layout, Typography } from "antd";
-import NavMenu from "./nav";
+import { Layout, Menu, Tag, Typography, theme } from "antd";
+import type { MenuProps } from "antd";
+import { usePathname, useRouter } from "next/navigation";
+import { useState } from "react";
 
-// 布局壳必须是 client 组件：antd 组件在 server 组件中是 client reference 代理，无成员属性
+function MenuIcon({ children }: { children: React.ReactNode }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {children}
+    </svg>
+  );
+}
+
+const MENU_ITEMS: MenuProps["items"] = [
+  {
+    key: "/",
+    icon: (
+      <MenuIcon>
+        <rect x="3" y="3" width="7.5" height="7.5" rx="1.5" />
+        <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" />
+        <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" />
+        <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" />
+      </MenuIcon>
+    ),
+    label: "仪表盘",
+  },
+  {
+    key: "/tasks",
+    icon: (
+      <MenuIcon>
+        <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+        <rect x="9" y="3" width="6" height="4" rx="1" />
+        <path d="M9 12h6" />
+        <path d="M9 16h6" />
+      </MenuIcon>
+    ),
+    label: "任务面板",
+  },
+  {
+    key: "/settings",
+    icon: (
+      <MenuIcon>
+        <circle cx="12" cy="12" r="3" />
+        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+      </MenuIcon>
+    ),
+    label: "设置",
+  },
+  {
+    key: "/logs",
+    icon: (
+      <MenuIcon>
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+        <polyline points="14 2 14 8 20 8" />
+        <line x1="16" y1="13" x2="8" y2="13" />
+        <line x1="16" y1="17" x2="8" y2="17" />
+      </MenuIcon>
+    ),
+    label: "日志",
+  },
+];
+
+const PAGE_TITLES: Record<string, string> = {
+  "/": "仪表盘",
+  "/tasks": "任务面板",
+  "/settings": "设置",
+  "/logs": "日志",
+};
+
 export default function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { token } = theme.useToken();
+  const [collapsed, setCollapsed] = useState(false);
+  const current = pathname === "/" ? "/" : pathname.replace(/\/+$/, "");
+
   return (
     <Layout style={{ minHeight: "100vh" }}>
-      <Layout.Header style={{ display: "flex", alignItems: "center", gap: 24, paddingInline: 24 }}>
-        <Typography.Title level={5} style={{ color: "inherit", margin: 0 }}>
-          粉丝团任务助手
-        </Typography.Title>
-        <NavMenu />
-      </Layout.Header>
-      <Layout.Content style={{ padding: 24 }}>
-        <div style={{ maxWidth: 1200, margin: "0 auto" }}>{children}</div>
-      </Layout.Content>
+      <Layout.Sider
+        collapsible
+        collapsed={collapsed}
+        onCollapse={setCollapsed}
+        theme="dark"
+        width={208}
+        style={{ borderRight: "1px solid #1f1f1f" }}
+      >
+        <div
+          style={{
+            height: 64,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 8,
+            color: token.colorPrimary,
+            fontWeight: 700,
+            fontSize: collapsed ? 18 : 15,
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            borderBottom: "1px solid #1f1f1f",
+          }}
+        >
+          <span style={{ fontSize: 16, lineHeight: 1 }}>◉</span>
+          {!collapsed && <span>粉丝团任务助手</span>}
+        </div>
+        <Menu
+          mode="inline"
+          theme="dark"
+          items={MENU_ITEMS}
+          selectedKeys={[current]}
+          onClick={({ key }) => router.push(key)}
+        />
+      </Layout.Sider>
+      <Layout>
+        <Layout.Header
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "0 24px",
+            borderBottom: "1px solid #1f1f1f",
+          }}
+        >
+          <span style={{ fontSize: 15, fontWeight: 600 }}>
+            {PAGE_TITLES[current] ?? "仪表盘"}
+          </span>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 12 }}>
+            <Tag color="success" style={{ marginInlineEnd: 0 }}>
+              ● 服务正常
+            </Tag>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              自动刷新已开启
+            </Typography.Text>
+          </span>
+        </Layout.Header>
+        <Layout.Content style={{ padding: 24 }}>{children}</Layout.Content>
+      </Layout>
     </Layout>
   );
 }

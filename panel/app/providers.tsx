@@ -2,24 +2,27 @@
 
 import { App, ConfigProvider, theme } from "antd";
 import zhCN from "antd/locale/zh_CN";
-import { useEffect, useState } from "react";
 
-// 深浅色跟随系统，主题切换时重建树
+// 固定深色主题：Layout 色板与 recorder 面板保持一致的侧边栏控制台风格
 export default function Providers({ children }: { children: React.ReactNode }) {
-  const [isDark, setIsDark] = useState(false);
-
-  useEffect(() => {
-    const matcher = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = () => setIsDark(matcher.matches);
-    onChange();
-    matcher.addEventListener("change", onChange);
-    return () => matcher.removeEventListener("change", onChange);
-  }, []);
-
   return (
     <ConfigProvider
       locale={zhCN}
-      theme={{ algorithm: isDark ? theme.darkAlgorithm : theme.defaultAlgorithm }}
+      theme={{
+        algorithm: theme.darkAlgorithm,
+        components: {
+          Layout: {
+            siderBg: "#141414",
+            headerBg: "#141414",
+            bodyBg: "#0a0a0a",
+            triggerBg: "#1f1f1f",
+          },
+          Menu: {
+            darkItemBg: "transparent",
+            darkPopupBg: "#141414",
+          },
+        },
+      }}
     >
       <App>{children}</App>
     </ConfigProvider>

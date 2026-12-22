@@ -1,0 +1,134 @@
+// panel/lib/types.ts
+export type TaskProgress = { done: boolean; got: number; limit: number };
+
+export type Room = {
+  room_id: number;
+  anchor_id: number;
+  nick: string;
+  medal_level: number;
+  today_feed: number;
+  intimacy: number;
+  next_intimacy: number;
+  reach_free_limit: boolean;
+  live_status: number;
+  tasks: Record<string, TaskProgress>;
+};
+
+export type AccountMedals = { account: string; rooms: Room[] };
+
+export type AccountStatus = {
+  account: string;
+  rooms: number;
+  live: number;
+  watching: number;
+  pending: number;
+  pending_danmaku: number;
+  pending_like: number;
+  pending_watch: number;
+};
+
+export type Settings = {
+  like_cd: number;
+  danmaku_cd: number;
+  danmaku_count: number;
+  danmaku_total: number;
+  watchinglive: boolean;
+  watchinglive_cd: number;
+  min_intimacy_threshold: number;
+  whitelist: number[];
+  blacklist: number[];
+  danmaku_times: string[];
+  interval: number;
+};
+
+export type LogItem = { time: string; level: string; message: string };
+
+export const TASK_TYPES = ["sendDanmu", "like", "watchLive"] as const;
+
+export const TASK_LABELS: Record<string, string> = {
+  sendDanmu: "弹幕",
+  like: "点赞",
+  watchLive: "观看",
+};
+
+export const MEDAL_MAX_LEVEL = 120;
+// 每日免费亲密度上限
+export const DAILY_FEED_MAX = 30;
+
+export function isMaxLevel(room: Room): boolean {
+  return room.medal_level >= MEDAL_MAX_LEVEL;
+}
+
+export type RoomStatus = "pending" | "done" | "max" | "skipped";
+
+// 与后端 pending_rooms 的过滤口径保持一致，用于状态列与筛选
+export function roomStatus(room: Room, settings?: Settings | null): RoomStatus {
+  if (isMaxLevel(room)) return "max";
+  if (room.reach_free_limit) return "done";
+  if (settings?.min_intimacy_threshold && room.today_feed >= settings.min_intimacy_threshold) {
+    return "skipped";
+  }
+  if (settings?.whitelist?.length && !settings.whitelist.includes(room.anchor_id)) return "skipped";
+  if (settings?.blacklist?.includes(room.anchor_id)) return "skipped";
+  if (!Object.values(room.tasks).some((task) => !task.done)) return "done";
+  return "pending";
+}
+
+export function summarize(rooms: Room[]) {
+  const effective = rooms.filter((room) => !isMaxLevel(room));
+  const doneByType: Record<string, number> = {};
+  for (const type of TASK_TYPES) {
+    doneByType[type] = effective.filter((room) => room.tasks[type]?.done).length;
+  }
+  const doneTasks = TASK_TYPES.reduce((sum, type) => sum + doneByType[type], 0);
+  return {
+    roomCount: rooms.length,
+    effectiveCount: effective.length,
+    doneByType,
+    doneTasks,
+    totalTasks: effective.length * TASK_TYPES.length,
+    live: rooms.filter((room) => room.live_status === 1).length,
+  };
+}
+
+export function nextDanmakuTime(
+  times: string[],
+  now: Date | null
+): { time: string; hint: string } | null {
+  if (!now || !times.length) return null;
+  const parsed = times
+    .map((text) => {
+      const [h, m] = text.split(":").map(Number);
+      return { time: text, minutes: h * 60 + m };
+    })
+    .filter((item) => Number.isFinite(item.minutes))
+    .sort((a, b) => a.minutes - b.minutes);
+  if (!parsed.length) return null;
+  const current = now.getHours() * 60 + now.getMinutes();
+  const next = parsed.find((item) => item.minutes > current);
+  if (next) {
+    const diff = next.minutes - current;
+    return { time: next.time, hint: `${Math.floor(diff / 60)} 小时 ${diff % 60} 分后` };
+  }
+  const first = parsed[0];
+  const diff = 1440 - current + first.minutes;
+  return { time: first.time, hint: `明日 ${Math.floor(diff / 60)} 小时 ${diff % 60} 分后` };
+}
+
+const AVATAR_COLORS = [
+  "#3b5bdb",
+  "#2f9e44",
+  "#e8590c",
+  "#7048e8",
+  "#0c8599",
+  "#c2255c",
+  "#f08c00",
+  "#4263eb",
+  "#ae3ec9",
+];
+
+export function avatarColor(nick: string): string {
+  let hash = 0;
+  for (const ch of nick) hash = (hash * 31 + (ch.codePointAt(0) ?? 0)) >>> 0;
+  return AVATAR_COLORS[hash % AVATAR_COLORS.length];
+}

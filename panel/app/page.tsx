@@ -2,162 +2,239 @@
 
 import { api } from "@/lib/api";
 import {
-  App,
-  Button,
-  Card,
-  Col,
-  Flex,
-  Row,
-  Space,
-  Statistic,
-  Table,
-  Tag,
-  Typography,
-} from "antd";
-import { useCallback, useEffect, useState } from "react";
-import type { ColumnsType } from "antd/es/table";
+  AccountMedals,
+  AccountStatus,
+  LogItem,
+  Room,
+  Settings,
+  TASK_LABELS,
+  TASK_TYPES,
+  isMaxLevel,
+  nextDanmakuTime,
+  roomStatus,
+  summarize,
+} from "@/lib/types";
+import { Button, Card, Flex, Progress, Tag, Typography, theme } from "antd";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
-type TaskProgress = { done: boolean; got: number; limit: number };
+function StatCard({
+  title,
+  value,
+  suffix,
+  sub,
+  accent,
+  percent,
+}: {
+  title: string;
+  value: React.ReactNode;
+  suffix?: string;
+  sub?: string;
+  accent?: boolean;
+  percent?: number;
+}) {
+  const { token } = theme.useToken();
+  return (
+    <Card size="small" styles={{ body: { padding: "16px 20px" } }}>
+      <Typography.Text type="secondary" style={{ fontSize: 14 }}>
+        {title}
+      </Typography.Text>
+      <div style={{ display: "flex", alignItems: "baseline", gap: 2, marginTop: 4 }}>
+        <span
+          style={{
+            fontSize: 26,
+            fontWeight: 600,
+            lineHeight: 1.3,
+            fontVariantNumeric: "tabular-nums",
+            color: accent ? token.colorPrimary : token.colorText,
+          }}
+        >
+          {value}
+        </span>
+        {suffix && (
+          <span style={{ fontSize: 14, color: token.colorTextTertiary }}>{suffix}</span>
+        )}
+      </div>
+      {typeof percent === "number" && (
+        <Progress percent={percent} showInfo={false} size="small" style={{ margin: "8px 0 4px" }} />
+      )}
+      {sub && (
+        <div style={{ marginTop: 4 }}>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {sub}
+          </Typography.Text>
+        </div>
+      )}
+    </Card>
+  );
+}
 
-type Room = {
-  room_id: number;
-  anchor_id: number;
-  nick: string;
-  medal_level: number;
-  today_feed: number;
-  intimacy: number;
-  next_intimacy: number;
-  reach_free_limit: boolean;
-  live_status: number;
-  tasks: Record<string, TaskProgress>;
-};
+function SummaryItem({
+  label,
+  value,
+  accent,
+}: {
+  label: string;
+  value: React.ReactNode;
+  accent?: boolean;
+}) {
+  const { token } = theme.useToken();
+  return (
+    <div
+      style={{
+        background: token.colorFillAlter,
+        border: `1px solid ${token.colorBorderSecondary}`,
+        borderRadius: 6,
+        padding: "10px 12px",
+        display: "flex",
+        flexDirection: "column",
+        gap: 2,
+      }}
+    >
+      <span style={{ fontSize: 12, color: token.colorTextTertiary }}>{label}</span>
+      <span
+        style={{
+          fontSize: 20,
+          fontWeight: 600,
+          lineHeight: 1.4,
+          fontVariantNumeric: "tabular-nums",
+          color: accent ? token.colorPrimary : token.colorText,
+        }}
+      >
+        {value}
+      </span>
+    </div>
+  );
+}
 
-type AccountMedals = { account: string; rooms: Room[] };
-
-type AccountStatus = {
-  account: string;
-  rooms: number;
+function TaskProgressBlock({
+  label,
+  done,
+  total,
+  pending,
+}: {
+  label: string;
+  done: number;
+  total: number;
   pending: number;
-  pending_danmaku: number;
-  pending_like: number;
-  pending_watch: number;
-};
-
-const TASK_LABELS: Record<string, string> = {
-  sendDanmu: "弹幕",
-  like: "点赞",
-  watchLive: "观看",
-};
-
-function TaskCell({ room, type }: { room: Room; type: string }) {
-  const progress = room.tasks[type];
-  if (!progress) return <span>-</span>;
-  if (progress.done) return <Tag color="success">已满</Tag>;
+}) {
+  const percent = total ? Math.round((done / total) * 1000) / 10 : 0;
   return (
-    <Typography.Text type="secondary">
-      {progress.got}/{progress.limit}
-    </Typography.Text>
-  );
-}
-
-function roomColumns(): ColumnsType<Room> {
-  return [
-    {
-      title: "主播",
-      dataIndex: "nick",
-      width: 140,
-      ellipsis: true,
-    },
-    {
-      title: "房间",
-      dataIndex: "room_id",
-      width: 90,
-      render: (value: number) => (
-        <Typography.Text type="secondary">{value}</Typography.Text>
-      ),
-    },
-    {
-      title: "牌子等级",
-      dataIndex: "medal_level",
-      width: 100,
-      render: (value: number) => <Tag>Lv.{value}</Tag>,
-    },
-    {
-      title: "今日亲密度",
-      dataIndex: "today_feed",
-      width: 140,
-      render: (_: number, room: Room) =>
-        room.reach_free_limit ? (
-          <Space size={4}>
-            {room.today_feed}
-            <Tag color="success">免费已满</Tag>
-          </Space>
-        ) : (
-          room.today_feed
-        ),
-    },
-    {
-      title: "亲密度",
-      width: 150,
-      render: (_: unknown, room: Room) => (
-        <Typography.Text type="secondary">
-          {room.intimacy}/{room.next_intimacy}
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <Flex justify="space-between" align="baseline" gap={8}>
+        <span style={{ fontSize: 13 }}>{label}</span>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {done}/{total} 完成
         </Typography.Text>
-      ),
-    },
-    {
-      title: "开播",
-      dataIndex: "live_status",
-      width: 90,
-      render: (value: number) =>
-        value === 1 ? <Tag color="processing">直播中</Tag> : <Tag>未播</Tag>,
-    },
-    ...Object.entries(TASK_LABELS).map(([key, label]) => ({
-      title: label,
-      key: key,
-      width: 80,
-      render: (_: unknown, room: Room) => <TaskCell room={room} type={key} />,
-    })),
-  ];
-}
-
-function StatusCards({ status }: { status: AccountStatus }) {
-  return (
-    <Row gutter={[12, 12]}>
-      <Col xs={8} md={4}>
-        <Statistic title="粉丝牌" value={status.rooms} />
-      </Col>
-      <Col xs={8} md={5}>
-        <Statistic title="待做房间" value={status.pending} />
-      </Col>
-      <Col xs={8} md={5}>
-        <Statistic title="待弹幕" value={status.pending_danmaku} />
-      </Col>
-      <Col xs={8} md={5}>
-        <Statistic title="待点赞" value={status.pending_like} />
-      </Col>
-      <Col xs={8} md={5}>
-        <Statistic title="待观看" value={status.pending_watch} />
-      </Col>
-    </Row>
+      </Flex>
+      <Progress percent={percent} showInfo={false} size="small" style={{ margin: 0 }} />
+      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        待 {pending} 个房间
+      </Typography.Text>
+    </div>
   );
 }
 
-export default function Home() {
-  const { message } = App.useApp();
+function AccountOverviewCard({
+  account,
+  status,
+  settings,
+  nextTime,
+  onOpenTasks,
+}: {
+  account: AccountMedals;
+  status?: AccountStatus;
+  settings: Settings | null;
+  nextTime: { time: string; hint: string } | null;
+  onOpenTasks: () => void;
+}) {
+  const { token } = theme.useToken();
+  const summary = summarize(account.rooms);
+  const pendingByType: Record<string, number> = {
+    sendDanmu: status?.pending_danmaku ?? 0,
+    like: status?.pending_like ?? 0,
+    watchLive: status?.pending_watch ?? 0,
+  };
+
+  return (
+    <Card
+      size="small"
+      title={
+        <Flex align="center" gap={8}>
+          <span>{account.account}</span>
+          {summary.live > 0 && <Tag color="processing">{summary.live} 个直播中</Tag>}
+        </Flex>
+      }
+      extra={
+        <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+          {summary.roomCount} 个牌子 · 待做 {status?.pending ?? 0}
+        </Typography.Text>
+      }
+      styles={{ body: { padding: "16px 20px" } }}
+    >
+      <div className="acct-summary">
+        <SummaryItem label="今日完成" value={`${summary.doneTasks} / ${summary.totalTasks}`} />
+        <SummaryItem label="直播中" value={summary.live} />
+        <SummaryItem label="待做房间" value={status?.pending ?? 0} accent />
+        <SummaryItem label="正在挂机" value={status?.watching ?? 0} />
+      </div>
+      <div className="task-grid">
+        {TASK_TYPES.map((type) => (
+          <TaskProgressBlock
+            key={type}
+            label={TASK_LABELS[type]}
+            done={summary.doneByType[type]}
+            total={summary.effectiveCount}
+            pending={pendingByType[type]}
+          />
+        ))}
+      </div>
+      <Flex
+        justify="space-between"
+        align="center"
+        gap={12}
+        style={{
+          marginTop: 16,
+          paddingTop: 12,
+          borderTop: `1px solid ${token.colorBorderSecondary}`,
+        }}
+      >
+        <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+          下次弹幕时刻 {nextTime?.time ?? "--"}
+        </Typography.Text>
+        <Button size="small" onClick={onOpenTasks}>
+          查看任务面板 →
+        </Button>
+      </Flex>
+    </Card>
+  );
+}
+
+export default function DashboardPage() {
+  const router = useRouter();
+  const { token } = theme.useToken();
   const [medals, setMedals] = useState<AccountMedals[]>([]);
   const [status, setStatus] = useState<AccountStatus[]>([]);
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [logs, setLogs] = useState<LogItem[]>([]);
+  const [syncedAt, setSyncedAt] = useState("");
   const [error, setError] = useState("");
-  const [triggering, setTriggering] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [now, setNow] = useState<Date | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      const [medalsData, statusData] = await Promise.all([
+      const [medalsData, statusData, settingsData, logData] = await Promise.all([
         api<AccountMedals[]>("/api/medals"),
         api<AccountStatus[]>("/api/status"),
+        api<Settings>("/api/settings"),
+        api<LogItem[]>("/api/logs?n=4"),
       ]);
       setMedals(medalsData);
       setStatus(statusData);
+      setSettings(settingsData);
+      setLogs(logData.slice().reverse());
+      setSyncedAt(new Date().toLocaleTimeString("zh-CN", { hour12: false }));
       setError("");
     } catch (e) {
       setError(String(e));
@@ -170,55 +247,247 @@ export default function Home() {
     return () => clearInterval(timer);
   }, [refresh]);
 
-  const triggerRound = async () => {
-    setTriggering(true);
-    try {
-      await api("/api/tasks/run", { method: "POST" });
-      message.success("已触发一轮任务");
-      refresh();
-    } catch (e) {
-      message.error(`触发失败: ${e}`);
-    } finally {
-      setTriggering(false);
-    }
+  useEffect(() => {
+    setNow(new Date());
+    const timer = setInterval(() => setNow(new Date()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const manualRefresh = async () => {
+    setRefreshing(true);
+    await refresh();
+    setRefreshing(false);
   };
+
+  const allRooms = useMemo(() => medals.flatMap((item) => item.rooms), [medals]);
+  const summary = useMemo(() => summarize(allRooms), [allRooms]);
+  const pendingTotal = useMemo(
+    () => status.reduce((sum, item) => sum + item.pending, 0),
+    [status]
+  );
+  const watchingTotal = useMemo(
+    () => status.reduce((sum, item) => sum + (item.watching ?? 0), 0),
+    [status]
+  );
+  const completedRooms = useMemo(
+    () => allRooms.filter((room) => roomStatus(room, settings) === "done").length,
+    [allRooms, settings]
+  );
+  const maxRooms = useMemo(() => allRooms.filter(isMaxLevel).length, [allRooms]);
+  const pendingByType: Record<string, number> = {
+    sendDanmu: status.reduce((sum, item) => sum + item.pending_danmaku, 0),
+    like: status.reduce((sum, item) => sum + item.pending_like, 0),
+    watchLive: status.reduce((sum, item) => sum + item.pending_watch, 0),
+  };
+  const completionPct = summary.totalTasks
+    ? Math.round((summary.doneTasks / summary.totalTasks) * 100)
+    : 0;
+  const nextTime = settings ? nextDanmakuTime(settings.danmaku_times, now) : null;
+  const dateText = now
+    ? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
+        now.getDate()
+      ).padStart(2, "0")}`
+    : "--";
+
+  const scheduleRows: [string, string][] = [
+    ["状态刷新间隔", settings ? `${settings.interval} 秒` : "--"],
+    ["弹幕触发时刻", settings?.danmaku_times.join(" · ") || "--"],
+    ["下一个弹幕时刻", nextTime ? `${nextTime.time}（${nextTime.hint}）` : "--"],
+    ["观看心跳间隔", settings ? `${settings.watchinglive_cd} 秒` : "--"],
+    ["上次同步", syncedAt || "--"],
+  ];
 
   return (
     <Flex vertical gap={16}>
-      <Space style={{ width: "100%", justifyContent: "space-between" }}>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          任务面板
-        </Typography.Title>
-        <Space>
-          <Typography.Text type="secondary">每 5 秒自动刷新</Typography.Text>
-          <Button type="primary" loading={triggering} onClick={triggerRound}>
-            立即执行一轮
+      <Flex justify="space-between" align="center" wrap="wrap" gap={12}>
+        <Flex align="center" gap={8} wrap="wrap">
+          <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+            {dateText}
+          </Typography.Text>
+          <span className="sep" />
+          <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+            {medals.length} 个账号
+          </Typography.Text>
+          <span className="sep" />
+          <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+            上次同步 {syncedAt || "--"}
+          </Typography.Text>
+        </Flex>
+        <Flex align="center" gap={8} wrap="wrap">
+          <Button loading={refreshing} onClick={manualRefresh}>
+            刷新
           </Button>
-        </Space>
-      </Space>
+          <Button type="primary" onClick={() => router.push("/tasks")}>
+            任务面板
+          </Button>
+        </Flex>
+      </Flex>
 
       {error && (
-        <Card size="small">
+        <Card size="small" styles={{ body: { padding: "12px 16px" } }}>
           <Typography.Text type="danger">连接后端失败：{error}</Typography.Text>
         </Card>
       )}
-
-      {medals.map((account) => (
-        <Card key={account.account} title={account.account}>
-          {(() => {
-            const stat = status.find((item) => item.account === account.account);
-            return stat ? <StatusCards status={stat} /> : null;
-          })()}
-          <Table
-            style={{ marginTop: 16 }}
-            size="small"
-            rowKey="room_id"
-            columns={roomColumns()}
-            dataSource={account.rooms}
-            pagination={{ pageSize: 20, showSizeChanger: false, hideOnSinglePage: true }}
-          />
+      {!error && medals.length === 0 && (
+        <Card size="small" styles={{ body: { padding: "12px 16px" } }}>
+          <Flex align="center" gap={12} wrap="wrap">
+            <Typography.Text type="secondary">
+              还没有账号，先到设置页添加账号。
+            </Typography.Text>
+            <Button size="small" onClick={() => router.push("/settings")}>
+              前往设置
+            </Button>
+          </Flex>
         </Card>
-      ))}
+      )}
+
+      <div className="stat-grid">
+        <StatCard title="粉丝牌总数" value={summary.roomCount} sub={`${medals.length} 个账号`} />
+        <StatCard
+          title="待做房间"
+          value={pendingTotal}
+          accent
+          sub={`已完成 ${completedRooms} · 满级 ${maxRooms}`}
+        />
+        <StatCard
+          title="直播中"
+          value={summary.live}
+          sub={`未播 ${Math.max(summary.roomCount - summary.live, 0)} 个房间`}
+        />
+        <StatCard title="正在挂机" value={watchingTotal} sub="观看心跳维持中" />
+        <StatCard
+          title="今日任务完成"
+          value={
+            <>
+              {summary.doneTasks}
+              <span style={{ fontSize: 14, fontWeight: 400, color: token.colorTextTertiary }}>
+                /{summary.totalTasks}
+              </span>
+            </>
+          }
+          percent={completionPct}
+          sub={`完成率 ${completionPct}%`}
+        />
+      </div>
+
+      <div className="overview-grid">
+        <div className="stack">
+          {medals.map((account) => (
+            <AccountOverviewCard
+              key={account.account}
+              account={account}
+              status={status.find((item) => item.account === account.account)}
+              settings={settings}
+              nextTime={nextTime}
+              onOpenTasks={() => router.push("/tasks")}
+            />
+          ))}
+        </div>
+
+        <div className="stack">
+          <Card
+            size="small"
+            title="任务完成分布"
+            extra={
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                按房间计 · 共 {summary.effectiveCount} 个有效房间
+              </Typography.Text>
+            }
+            styles={{ body: { padding: "16px 20px" } }}
+          >
+            <Flex vertical gap={14}>
+              {TASK_TYPES.map((type) => {
+                const done = summary.doneByType[type];
+                const percent = summary.effectiveCount
+                  ? Math.round((done / summary.effectiveCount) * 1000) / 10
+                  : 0;
+                return (
+                  <div key={type}>
+                    <Flex justify="space-between" align="baseline" gap={8} style={{ marginBottom: 4 }}>
+                      <span style={{ fontSize: 13 }}>{TASK_LABELS[type]}</span>
+                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                        {done}/{summary.effectiveCount} 完成 · 待 {pendingByType[type]}
+                      </Typography.Text>
+                    </Flex>
+                    <Progress percent={percent} showInfo={false} size="small" style={{ margin: 0 }} />
+                  </div>
+                );
+              })}
+            </Flex>
+          </Card>
+
+          <Card
+            size="small"
+            title="调度信息"
+            styles={{ body: { padding: "8px 20px" } }}
+          >
+            <Flex vertical>
+              {scheduleRows.map(([label, value], index) => (
+                <Flex
+                  key={label}
+                  justify="space-between"
+                  gap={16}
+                  style={{
+                    padding: "8px 0",
+                    borderBottom:
+                      index === scheduleRows.length - 1
+                        ? "none"
+                        : `1px solid ${token.colorBorderSecondary}`,
+                    fontSize: 13,
+                  }}
+                >
+                  <span style={{ color: token.colorTextTertiary, flexShrink: 0 }}>{label}</span>
+                  <span style={{ textAlign: "right" }}>{value}</span>
+                </Flex>
+              ))}
+            </Flex>
+          </Card>
+
+          <Card
+            size="small"
+            title="最近日志"
+            extra={
+              <Button size="small" type="link" onClick={() => router.push("/logs")}>
+                全部日志
+              </Button>
+            }
+            styles={{ body: { padding: "12px 20px" } }}
+          >
+            {logs.length === 0 ? (
+              <Typography.Text type="secondary">暂无日志</Typography.Text>
+            ) : (
+              <Flex vertical>
+                {logs.map((log, index) => (
+                  <Flex
+                    key={`${log.time}-${index}`}
+                    align="baseline"
+                    gap={10}
+                    style={{
+                      padding: "6px 0",
+                      borderTop:
+                        index === 0 ? "none" : `1px solid ${token.colorBorderSecondary}`,
+                      fontSize: 13,
+                    }}
+                  >
+                    <span
+                      className="mono"
+                      style={{
+                        flexShrink: 0,
+                        width: 64,
+                        fontSize: 12,
+                        color: token.colorTextTertiary,
+                      }}
+                    >
+                      {log.time.slice(11)}
+                    </span>
+                    <span style={{ wordBreak: "break-word" }}>{log.message}</span>
+                  </Flex>
+                ))}
+              </Flex>
+            )}
+          </Card>
+        </div>
+      </div>
     </Flex>
   );
 }

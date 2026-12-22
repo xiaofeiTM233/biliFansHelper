@@ -31,9 +31,10 @@ def main() -> None:
         home = client.get("/")
         assert home.status_code == 200, f"首页 {home.status_code}"
         assert "任务面板" in home.text, "首页未渲染中文标题"
-        for path in ("/settings", "/logs"):
+        for path in ("/settings", "/logs", "/tasks"):
             resp = client.get(path, follow_redirects=True)
             assert resp.status_code == 200, f"{path} 返回 {resp.status_code}"
+        assert "任务面板" in client.get("/tasks").text, "任务面板页未渲染"
         settings = client.get("/api/settings")
         assert settings.status_code == 200 and "like_cd" in settings.json()
         logs = client.get("/api/logs")
