@@ -10,8 +10,8 @@ SETTINGS_PATH = Path("settings.json")
 
 
 class Settings(BaseModel):
-    # 点赞间隔秒；点赞总量固定 300 次（30x10）不进配置
-    like_cd: int = Field(default=2, ge=0)
+    # 点赞间隔秒，-1 表示关闭；点赞总量固定 300 次（30x10）不进配置
+    like_cd: int = Field(default=2, ge=-1)
     # 弹幕间隔秒、单轮条数、每房间每日总条数
     danmaku_cd: int = Field(default=10, ge=0)
     danmaku_count: int = Field(default=5, ge=0)

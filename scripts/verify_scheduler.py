@@ -1,0 +1,88 @@
+# scripts/verify_scheduler.py
+import asyncio
+import sys
+from datetime import datetime, time as dtime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from src.config import Settings
+from src.log import setup_logging
+from src.scheduler import AccountWorker, Scheduler
+
+setup_logging()
+
+
+class StubApi:
+    # 打桩：记录调用并返回固定数据
+    def __init__(self):
+        self.danmaku_sent = []
+        self.likes = []
+        self.medal_pages = []
+
+    async def login_verify(self):
+        return {"mid": 42, "name": "验收号"}
+
+    async def get_fans_medals(self):
+        for medal in self.medal_pages:
+            yield medal
+
+    async def get_activated_medal_info(self, room_id, target_id):
+        return {
+            "reach_free_intimacy_limit": False,
+            "task_info": [
+                {"jump_type": "sendDanmu", "sub_title": "每日上限 0/10", "is_done": False},
+                {"jump_type": "like", "sub_title": "每日上限 0/10", "is_done": False},
+                {"jump_type": "watchLive", "sub_title": "每日上限 0/10", "is_done": False},
+            ],
+        }
+
+    async def send_danmaku(self, room_id, msg):
+        self.danmaku_sent.append((room_id, msg))
+        return msg
+
+    async def like_interact_v3(self, room_id, anchor_id, uid):
+        self.likes.append(room_id)
+
+
+async def main() -> None:
+    settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2)
+    stub = StubApi()
+    stub.medal_pages = [
+        {"room_info": {"room_id": 100}, "anchor_info": {"nick_name": "未播", "live_status": 0},
+         "medal": {"target_id": 1001, "level": 10, "today_feed": 0}},
+        {"room_info": {"room_id": 200}, "anchor_info": {"nick_name": "开播", "live_status": 1},
+         "medal": {"target_id": 2002, "level": 10, "today_feed": 0}},
+    ]
+
+    worker = AccountWorker("验收号", "ak", None, settings)
+    worker.api = stub
+    await worker.bootstrap()
+    assert worker.uid == 42
+    assert set(worker.state.rooms) == {100, 200}
+
+    # 弹幕只发未开播房间，单轮 2 条
+    await worker.run_danmaku()
+    rooms_sent = {room for room, _ in stub.danmaku_sent}
+    assert rooms_sent == {100}, f"弹幕应只发未开播房间，实际 {rooms_sent}"
+    assert len(stub.danmaku_sent) == 2
+
+    # 跨天重置后 refresh 走全量回填
+    worker.state.reset_if_new_day()
+    worker.state.rooms.clear()
+    await worker.refresh()
+    assert set(worker.state.rooms) == {100, 200}
+    assert "sendDanmu" in worker.state.rooms[100].tasks
+
+    # 弹幕时刻触发：命中当日时刻只触发一次，未到时刻不触发
+    scheduler = Scheduler(settings)
+    now = datetime.combine(datetime.now().date(), dtime(4, 0))
+    assert scheduler.check_danmaku_trigger(now) is True
+    assert scheduler.check_danmaku_trigger(now) is False
+    early = datetime.combine(datetime.now().date(), dtime(3, 59))
+    assert scheduler.check_danmaku_trigger(early) is False
+
+    print("verify scheduler: OK")
+
+
+asyncio.run(main())
