@@ -18,6 +18,7 @@ APP_HEADERS = {
 LIVE_API = "https://api.live.bilibili.com"
 LIVE_TRACE_API = "https://live-trace.bilibili.com"
 APP_API = "https://app.bilibili.com"
+VC_API = "https://api.vc.bilibili.com"
 
 
 class BiliApiError(Exception):
@@ -73,6 +74,7 @@ class BiliApi:
 
     async def _request(self, method: str, url: str, *, params: Optional[dict] = None,
                        data: Optional[dict] = None, tries: int = 3) -> dict:
+        # 返回完整 payload（含 message），弹幕类接口需要靠 message 判断软拦截
         for attempt in range(1, tries + 1):
             try:
                 async with self.session.request(method, url, params=params, data=data,
@@ -80,7 +82,7 @@ class BiliApi:
                     payload = await resp.json(content_type=None)
                 if payload.get("code") != 0:
                     raise BiliApiError(payload["code"], payload.get("message", ""))
-                return payload.get("data") or {}
+                return payload
             except (aiohttp.ClientError, asyncio.TimeoutError):
                 if attempt == tries:
                     raise
@@ -103,11 +105,66 @@ class BiliApi:
             **params,
         })
 
+    # ---------- 执行类 ----------
+
+    async def send_danmaku(self, room_id: int, msg: str) -> str:
+        # 凭证在 URL 签名，弹幕内容在 body；code 0 但 message 非空属软拦截，重发保底文案
+        url = f"{LIVE_API}/xlive/app-room/v1/dM/sendmsg"
+        params = self._signed({})
+        body = {"cid": room_id, "msg": msg, "rnd": int(time.time()),
+                "color": "16777215", "fontsize": "25"}
+        payload = await self._request("POST", url, params=params, data=body)
+        if payload.get("message"):
+            body["msg"] = "111"
+            await asyncio.sleep(3)
+            payload = await self._request("POST", url, params=self._signed({}), data=body)
+        return json.loads(payload["data"]["mode_info"]["extra"])["content"]
+
+    async def like_interact_v3(self, room_id: int, anchor_id: int, uid: int) -> None:
+        # 点赞上报：click_time 与 APP 内一致取 300
+        url = f"{LIVE_API}/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3"
+        data = self._signed({
+            "click_time": 300,
+            "room_id": room_id,
+            "anchor_id": anchor_id,
+            "uid": uid,
+        })
+        await self._request("POST", url, data=data)
+
+    async def wear_medal(self, medal_id: int) -> None:
+        url = f"{LIVE_API}/xlive/app-ucenter/v1/fansMedal/wear"
+        data = self._signed({
+            "medal_id": medal_id,
+            "platform": "android",
+            "type": "1",
+            "version": "0",
+        })
+        await self._request("POST", url, data=data)
+
+    async def do_sign(self) -> dict:
+        url = f"{LIVE_API}/rc/v1/Sign/doSign"
+        payload = await self._request("GET", url, params=self._signed({}))
+        return payload.get("data") or {}
+
+    async def get_groups(self) -> AsyncGenerator[dict, None]:
+        # 应援团列表；web 域名但凭证走同一套 APP 签名
+        url = f"{VC_API}/link_group/v1/member/my_groups"
+        payload = await self._request("GET", url, params=self._signed({"build": 0, "mobi_app": "web"}))
+        for group in (payload.get("data") or {}).get("list") or []:
+            yield group
+
+    async def sign_in_group(self, group_id: int, owner_id: int) -> dict:
+        url = f"{VC_API}/link_setting/v1/link_setting/sign_in"
+        params = self._signed({"group_id": group_id, "owner_id": owner_id})
+        payload = await self._request("GET", url, params=params)
+        return payload.get("data") or {}
+
     # ---------- 查询类 ----------
 
     async def login_verify(self) -> dict:
         url = f"{APP_API}/x/v2/account/mine"
-        return await self._request("GET", url, params=self._signed({}))
+        payload = await self._request("GET", url, params=self._signed({}))
+        return payload.get("data") or {}
 
     async def get_fans_medals(self) -> AsyncGenerator[dict, None]:
         # panel 分页拉全；首页 special_list 为佩戴中牌子，与列表一并产出避免遗漏
@@ -115,7 +172,8 @@ class BiliApi:
         page = 1
         first = True
         while True:
-            data = await self._request("GET", url, params=self._signed({"page": page, "page_size": 50}))
+            payload = await self._request("GET", url, params=self._signed({"page": page, "page_size": 50}))
+            data = payload.get("data") or {}
             if first and data.get("special_list"):
                 for item in data["special_list"]:
                     yield item
@@ -138,10 +196,12 @@ class BiliApi:
             "scene": "club",
             "target_id": target_id,
         })
-        return await self._request("GET", url, params=params)
+        payload = await self._request("GET", url, params=params)
+        return payload.get("data") or {}
 
     async def get_info_by_room(self, room_id: int) -> dict:
         # 房间详情：心跳会话的分区与 up_session 来源
         url = f"{LIVE_API}/xlive/app-room/v1/index/getInfoByRoom"
         params = self._signed({"room_id": room_id, "jump_from": 30000})
-        return await self._request("GET", url, params=params)
+        payload = await self._request("GET", url, params=params)
+        return payload.get("data") or {}
