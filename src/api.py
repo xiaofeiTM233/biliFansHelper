@@ -2,6 +2,8 @@
 import asyncio
 import hashlib
 import json
+import random
+import string
 import time
 from typing import Any, AsyncGenerator, Optional
 from urllib.parse import urlencode
@@ -39,6 +41,48 @@ def app_sign(params: dict) -> dict:
     sorted_params = dict(sorted(params.items()))
     sign = hashlib.md5((urlencode(sorted_params) + APPSEC).encode()).hexdigest()
     return {**sorted_params, "sign": sign}
+
+
+def random_string(length: int) -> str:
+    return "".join(random.choices(string.ascii_letters + string.digits, k=length))
+
+
+class HeartbeatSession:
+    # 单房间观看会话：入口包返回的动态参数与心跳推进状态，会话内标识保持不变
+
+    def __init__(self, room_id: int, anchor_id: int, parent_id: int, area_id: int, up_session: str = ""):
+        self.room_id = room_id
+        self.anchor_id = anchor_id
+        self.parent_id = parent_id
+        self.area_id = area_id
+        self.up_session = up_session
+        self.uuid = random_string(32)
+        self.buvid = random_string(37).upper()
+        self.gu_id = random_string(43)
+        self.visit_id = random_string(32)
+        self.click_id = random_string(43)
+        # 旧接口惯例值，服务端仅校验存在性
+        self.up_level = "40"
+        # 入口包回填
+        self.secret_key = ""
+        self.secret_rule: list[int] = []
+        self.heartbeat_interval = 60
+        self.entry_timestamp = 0
+        self.seq_id = 0
+        self.watch_time = 0
+        self.accumulated = 0
+        self.last_beat_ts = 0
+
+    def next_beat(self) -> None:
+        # seq 递增；watch_time 取距上一包的真实秒数并夹到 interval，禁止虚报
+        now = int(time.time())
+        delta = now - self.last_beat_ts if self.last_beat_ts else 0
+        self.watch_time = min(delta, self.heartbeat_interval)
+        self.accumulated += self.watch_time
+        self.seq_id += 1
+        # timestamp 链式推进：入口返回值 + 会话累计上报时长
+        self.timestamp = self.entry_timestamp + self.accumulated
+        self.last_beat_ts = now
 
 
 # 心跳签名 12 规则表；10 号算法未逆向到，遇到含 10 的 secret_rule 直接降级
@@ -204,4 +248,79 @@ class BiliApi:
         url = f"{LIVE_API}/xlive/app-room/v1/index/getInfoByRoom"
         params = self._signed({"room_id": room_id, "jump_from": 30000})
         payload = await self._request("GET", url, params=params)
+        return payload.get("data") or {}
+
+    # ---------- 心跳链路 ----------
+
+    async def mobile_entry(self, session: "HeartbeatSession") -> None:
+        # 入口包不带 client_sign（签名规则由本包返回），seq_id 固定 0
+        url = f"{LIVE_TRACE_API}/xlive/data-interface/v1/heartbeat/mobileEntry"
+        form = {
+            "platform": "android",
+            "uuid": session.uuid,
+            "buvid": session.buvid,
+            "seq_id": "0",
+            "room_id": str(session.room_id),
+            "parent_id": str(session.parent_id),
+            "area_id": str(session.area_id),
+            "client_ts": str(int(time.time())),
+            "is_patch": "0",
+            "up_id": str(session.anchor_id),
+        }
+        payload = await self._request("POST", url, data=form)
+        data = payload.get("data") or {}
+        session.secret_key = data.get("secret_key", "")
+        session.secret_rule = data.get("secret_rule", [])
+        # 旧版本未返回 interval 时按旧默认 300
+        session.heartbeat_interval = int(data.get("heartbeat_interval") or 300)
+        session.entry_timestamp = int(data.get("timestamp") or int(time.time()))
+        session.last_beat_ts = int(time.time())
+        self._log.info(
+            f"心跳会话建立 room={session.room_id} interval={session.heartbeat_interval} "
+            f"rule={session.secret_rule}"
+        )
+
+    async def mobile_heart_beat(self, session: "HeartbeatSession") -> dict:
+        # 心跳包：业务字段 + client_sign（对业务字段链式哈希）+ 凭证，无 APP sign
+        url = f"{LIVE_TRACE_API}/xlive/data-interface/v1/heartbeat/mobileHeartBeat"
+        session.next_beat()
+        form = {
+            "platform": "android",
+            "uuid": session.uuid,
+            "buvid": session.buvid,
+            "seq_id": str(session.seq_id),
+            "room_id": str(session.room_id),
+            "parent_id": str(session.parent_id),
+            "area_id": str(session.area_id),
+            "timestamp": str(session.timestamp),
+            "secret_key": session.secret_key,
+            "watch_time": str(session.watch_time),
+            "up_id": str(session.anchor_id),
+            "up_level": session.up_level,
+            "jump_from": "30000",
+            "gu_id": session.gu_id,
+            "play_type": "1",
+            "play_url": "",
+            "s_time": "0",
+            "data_behavior_id": "",
+            "data_source_id": "",
+            "up_session": session.up_session,
+            "visit_id": session.visit_id,
+            # 屏幕状态 JSON 的 urlencode 形式：{"pk_id":0,"screen_status":1}
+            "watch_status": "%7B%22pk_id%22%3A0%2C%22screen_status%22%3A1%7D",
+            "click_id": session.click_id,
+            "session_id": "",
+            "player_type": "1",
+            "client_ts": str(int(time.time())),
+        }
+        form.update(
+            {
+                "client_sign": client_sign(form, session.secret_rule),
+                "access_key": self.access_key,
+                "actionKey": "appkey",
+                "appkey": APPKEY,
+                "ts": int(time.time()),
+            }
+        )
+        payload = await self._request("POST", url, data=form)
         return payload.get("data") or {}
