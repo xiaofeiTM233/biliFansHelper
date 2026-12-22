@@ -6,6 +6,7 @@ from pathlib import Path
 
 import aiohttp
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
@@ -159,4 +160,13 @@ async def get_logs(n: int = 200) -> list[dict]:
 
 
 if PANEL_DIR.exists():
+    # Next 静态导出为 settings.html 而非 settings/index.html，需显式路由
+    @app.get("/settings", include_in_schema=False)
+    async def settings_page() -> FileResponse:
+        return FileResponse(PANEL_DIR / "settings.html")
+
+    @app.get("/logs", include_in_schema=False)
+    async def logs_page() -> FileResponse:
+        return FileResponse(PANEL_DIR / "logs.html")
+
     app.mount("/", StaticFiles(directory=str(PANEL_DIR), html=True), name="panel")
