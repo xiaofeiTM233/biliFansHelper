@@ -10,8 +10,9 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from src.config import Settings, load_settings, save_settings
-from src.log import get_recent_logs, setup_logging
+from src.api import BiliApi, BiliApiError
+from src.config import ACCOUNT_OVERRIDE_FIELDS, Settings, load_settings, save_settings
+from src.log import get_recent_logs, logger, setup_logging
 from src.paths import BASE_DIR, RESOURCE_DIR
 from src.scheduler import AccountWorker, Scheduler
 
@@ -24,12 +25,19 @@ PANEL_DIR = RESOURCE_DIR / "panel" / "out"
 def load_accounts() -> list[dict]:
     if not STORE_PATH.exists():
         return []
-    return json.loads(STORE_PATH.read_text(encoding="utf-8")).get("accounts", [])
+    accounts = json.loads(STORE_PATH.read_text(encoding="utf-8")).get("accounts", [])
+    for account in accounts:
+        account.setdefault("uid", 0)
+        account.setdefault("name", "")
+        account.setdefault("enabled", True)
+        account.setdefault("overrides", {})
+    return accounts
 
 
 def save_accounts(accounts: list[dict]) -> None:
     STORE_PATH.write_text(
-        json.dumps({"accounts": accounts}, ensure_ascii=False, indent=2), encoding="utf-8"
+        json.dumps({"accounts": accounts}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
     )
 
 
@@ -37,6 +45,53 @@ def mask_key(access_key: str) -> str:
     if len(access_key) > 8:
         return f"{access_key[:4]}****{access_key[-4:]}"
     return "****"
+
+
+def ensure_http_session() -> aiohttp.ClientSession:
+    if scheduler.http_session is None or scheduler.http_session.closed:
+        scheduler.http_session = aiohttp.ClientSession()
+    return scheduler.http_session
+
+
+async def verify_access_key(access_key: str) -> dict:
+    # 调用 B 站账号信息接口校验 access_key，并取回 uid 与昵称
+    api = BiliApi(access_key, ensure_http_session())
+    try:
+        mine = await api.login_verify()
+    except BiliApiError as e:
+        raise HTTPException(status_code=400, detail=f"access_key 不可用：{e}") from e
+    except (TimeoutError, aiohttp.ClientError) as e:
+        raise HTTPException(
+            status_code=502, detail=f"校验 access_key 请求失败：{e}"
+        ) from e
+    uid = int(mine.get("mid") or 0)
+    name = str(mine.get("name") or mine.get("uname") or "")
+    if not uid:
+        raise HTTPException(status_code=400, detail="access_key 校验未返回用户信息")
+    return {"uid": uid, "name": name, "access_key": access_key}
+
+
+def find_worker(account: dict) -> AccountWorker | None:
+    uid = int(account.get("uid") or 0)
+    access_key = account.get("access_key", "")
+    for worker in scheduler.workers:
+        if uid and worker.uid == uid:
+            return worker
+        if worker.access_key == access_key:
+            return worker
+    return None
+
+
+def account_public(account: dict) -> dict:
+    worker = find_worker(account)
+    return {
+        "uid": int(account.get("uid") or 0),
+        "name": account.get("name", ""),
+        "access_key": mask_key(account.get("access_key", "")),
+        "enabled": bool(account.get("enabled", True)),
+        "overrides": account.get("overrides") or {},
+        "rooms": len(worker.state.rooms) if worker else 0,
+    }
 
 
 class TaskRunRequest(BaseModel):
@@ -52,9 +107,28 @@ scheduler = Scheduler(load_settings())
 async def lifespan(app: FastAPI):
     # 启动即走固定流程建表，然后进入定时主循环；会话挂在调度器供动态加账号复用
     scheduler.http_session = aiohttp.ClientSession()
+    pairs: list[tuple[dict, AccountWorker]] = []
     for account in load_accounts():
-        scheduler.add_account(account["name"], account["access_key"], scheduler.http_session)
+        worker = scheduler.add_account(
+            account.get("name", ""),
+            account["access_key"],
+            scheduler.http_session,
+            uid=int(account.get("uid") or 0),
+            overrides=account.get("overrides") or {},
+            enabled=bool(account.get("enabled", True)),
+        )
+        pairs.append((account, worker))
     await scheduler.bootstrap_all()
+    changed = False
+    for account, worker in pairs:
+        if worker.uid and int(account.get("uid") or 0) != worker.uid:
+            account["uid"] = worker.uid
+            changed = True
+        if worker.state.name and account.get("name") != worker.state.name:
+            account["name"] = worker.state.name
+            changed = True
+    if changed:
+        save_accounts([account for account, _ in pairs])
     runner = asyncio.create_task(scheduler.run_forever())
     yield
     runner.cancel()
@@ -75,6 +149,7 @@ async def get_medals() -> list[dict]:
             "rooms": [room.model_dump() for room in worker.state.rooms.values()],
         }
         for worker in scheduler.workers
+        if worker.enabled
     ]
 
 
@@ -85,14 +160,19 @@ async def get_status() -> list[dict]:
         {
             "account": worker.state.name,
             "rooms": len(worker.state.rooms),
-            "pending": len(worker.state.pending_rooms(scheduler.settings)),
+            "pending": len(worker.state.pending_rooms(worker.settings)),
             "pending_danmaku": worker.state.pending_count("sendDanmu"),
             "pending_like": worker.state.pending_count("like"),
             "pending_watch": worker.state.pending_count("watchLive"),
-            "live": sum(1 for room in worker.state.rooms.values() if room.live_status == 1),
-            "watching": sum(1 for task in worker.watch_tasks.values() if not task.done()),
+            "live": sum(
+                1 for room in worker.state.rooms.values() if room.live_status == 1
+            ),
+            "watching": sum(
+                1 for task in worker.watch_tasks.values() if not task.done()
+            ),
         }
         for worker in scheduler.workers
+        if worker.enabled
     ]
 
 
@@ -120,48 +200,143 @@ async def update_settings(patch: dict) -> dict:
     except ValidationError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     save_settings(scheduler.settings)
+    scheduler.refresh_settings()
     return scheduler.settings.model_dump()
 
 
 @app.get("/api/accounts")
 async def get_accounts() -> list[dict]:
-    return [
-        {"name": account["name"], "access_key": mask_key(account["access_key"])}
-        for account in load_accounts()
-    ]
+    return [account_public(account) for account in load_accounts()]
+
+
+@app.post("/api/accounts/test")
+async def test_access_key(payload: dict) -> dict:
+    access_key = str(payload.get("access_key", "")).strip()
+    if not access_key:
+        raise HTTPException(status_code=400, detail="access_key 必填")
+    info = await verify_access_key(access_key)
+    return {"ok": True, "uid": info["uid"], "name": info["name"]}
 
 
 @app.post("/api/accounts")
 async def add_account(payload: dict) -> dict:
-    name = str(payload.get("name", "")).strip()
     access_key = str(payload.get("access_key", "")).strip()
-    if not name or not access_key:
-        raise HTTPException(status_code=400, detail="name 与 access_key 必填")
+    if not access_key:
+        raise HTTPException(status_code=400, detail="access_key 必填")
+    info = await verify_access_key(access_key)
     accounts = load_accounts()
-    if any(account["name"] == name for account in accounts):
-        raise HTTPException(status_code=400, detail=f"账号已存在: {name}")
-    accounts.append({"name": name, "access_key": access_key})
+    if any(
+        account.get("access_key") == access_key
+        or (account.get("uid") and int(account.get("uid")) == info["uid"])
+        for account in accounts
+    ):
+        raise HTTPException(status_code=400, detail="账号已存在")
+    account = {
+        "uid": info["uid"],
+        "name": info["name"],
+        "access_key": access_key,
+        "enabled": True,
+        "overrides": {},
+    }
+    accounts.append(account)
     save_accounts(accounts)
 
-    # 复用调度器当前 http 会话建 worker，建表放后台
-    worker = AccountWorker(name, access_key, scheduler.http_session, scheduler.settings)
-    scheduler.workers.append(worker)
-    asyncio.create_task(worker.bootstrap())
-    return {"name": name, "access_key": mask_key(access_key)}
+    # 昵称与 uid 由账号信息接口获取，建表流程放后台
+    worker = scheduler.add_account(
+        account["name"],
+        access_key,
+        ensure_http_session(),
+        uid=account["uid"],
+    )
+    asyncio.create_task(bootstrap_in_background(worker))
+    return account_public(account)
 
 
-@app.delete("/api/accounts/{name}")
-async def remove_account(name: str) -> dict:
+async def bootstrap_in_background(worker: AccountWorker) -> None:
+    # 新增账号的建表在后台执行，失败只记日志不影响已返回的接口
+    try:
+        await worker.bootstrap()
+    except (BiliApiError, aiohttp.ClientError, TimeoutError) as e:
+        logger.error(f"[{worker.state.name}] 建表失败: {e}")
+
+
+@app.patch("/api/accounts/{uid}")
+async def update_account(uid: int, payload: dict) -> dict:
     accounts = load_accounts()
-    rest = [account for account in accounts if account["name"] != name]
-    if len(rest) == len(accounts):
-        raise HTTPException(status_code=404, detail=f"账号不存在: {name}")
-    save_accounts(rest)
-    for worker in list(scheduler.workers):
-        if worker.state.name == name:
-            worker.stop()
-            scheduler.workers.remove(worker)
-    return {"removed": name}
+    account = next(
+        (item for item in accounts if int(item.get("uid") or 0) == uid), None
+    )
+    if account is None:
+        raise HTTPException(status_code=404, detail=f"账号不存在: {uid}")
+    if "enabled" in payload:
+        account["enabled"] = bool(payload["enabled"])
+    if "overrides" in payload:
+        overrides = payload["overrides"] or {}
+        if not isinstance(overrides, dict):
+            raise HTTPException(status_code=400, detail="overrides 必须为对象")
+        unknown = [key for key in overrides if key not in ACCOUNT_OVERRIDE_FIELDS]
+        if unknown:
+            raise HTTPException(
+                status_code=400,
+                detail=f"不支持按账号覆盖的配置项: {', '.join(unknown)}",
+            )
+        try:
+            Settings(**{**scheduler.settings.model_dump(), **overrides})
+        except ValidationError as e:
+            raise HTTPException(status_code=422, detail=str(e)) from e
+        account["overrides"] = overrides
+    save_accounts(accounts)
+
+    worker = find_worker(account)
+    if worker:
+        if "enabled" in payload:
+            worker.enabled = bool(account.get("enabled", True))
+            if not worker.enabled:
+                worker.stop()
+        if "overrides" in payload:
+            worker.overrides = dict(account.get("overrides") or {})
+            worker.refresh_settings()
+    return account_public(account)
+
+
+@app.post("/api/accounts/{uid}/test")
+async def test_account(uid: int) -> dict:
+    accounts = load_accounts()
+    account = next(
+        (item for item in accounts if int(item.get("uid") or 0) == uid), None
+    )
+    if account is None:
+        raise HTTPException(status_code=404, detail=f"账号不存在: {uid}")
+    info = await verify_access_key(account["access_key"])
+    changed = False
+    if info["name"] and account.get("name") != info["name"]:
+        account["name"] = info["name"]
+        changed = True
+    if int(account.get("uid") or 0) != info["uid"]:
+        account["uid"] = info["uid"]
+        changed = True
+    if changed:
+        save_accounts(accounts)
+    worker = find_worker(account)
+    if worker:
+        if info["name"]:
+            worker.state.name = info["name"]
+        worker.uid = info["uid"]
+    return {"ok": True, "uid": info["uid"], "name": info["name"]}
+
+
+@app.delete("/api/accounts/{uid}")
+async def remove_account(uid: int) -> dict:
+    accounts = load_accounts()
+    target = next((item for item in accounts if int(item.get("uid") or 0) == uid), None)
+    if target is None:
+        raise HTTPException(status_code=404, detail=f"账号不存在: {uid}")
+    save_accounts([item for item in accounts if item is not target])
+    worker = find_worker(target)
+    if worker:
+        worker.stop()
+        scheduler.workers.remove(worker)
+    return {"removed": uid}
 
 
 @app.get("/api/logs")

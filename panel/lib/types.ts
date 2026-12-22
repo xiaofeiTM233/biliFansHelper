@@ -16,6 +16,15 @@ export type Room = {
 
 export type AccountMedals = { account: string; rooms: Room[] };
 
+export type Account = {
+  uid: number;
+  name: string;
+  access_key: string;
+  enabled: boolean;
+  overrides: Partial<Settings>;
+  rooms?: number;
+};
+
 export type AccountStatus = {
   account: string;
   rooms: number;
