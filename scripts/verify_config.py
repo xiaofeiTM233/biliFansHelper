@@ -21,10 +21,10 @@ assert reloaded.like_cd == 5, "配置未落盘"
 settings.like_cd = 2
 save_settings(settings)
 
-# 越界值校验
+# 越界值校验（like_cd=-1 为合法的关闭值）
 try:
-    Settings(**{**settings.model_dump(), "like_cd": -1})
-    raise AssertionError("like_cd 负值未被拦截")
+    Settings(**{**settings.model_dump(), "like_cd": -5})
+    raise AssertionError("like_cd 非法负值未被拦截")
 except ValueError:
     pass
 

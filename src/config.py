@@ -2,11 +2,13 @@
 import json
 import os
 import tempfile
-from pathlib import Path
+import time
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SETTINGS_PATH = Path("settings.json")
+from .paths import BASE_DIR
+
+SETTINGS_PATH = BASE_DIR / "settings.json"
 
 
 class Settings(BaseModel):
@@ -43,13 +45,20 @@ def load_settings() -> Settings:
 
 
 def save_settings(settings: Settings) -> None:
-    # 原子写：临时文件写完再替换，避免写一半损坏配置
+    # 原子写：临时文件写完再替换；Windows 上实时扫描可能瞬时锁句柄，短暂重试
     payload = json.dumps(settings.model_dump(), ensure_ascii=False, indent=2)
     fd, tmp = tempfile.mkstemp(dir=str(SETTINGS_PATH.parent), suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(payload)
-        os.replace(tmp, SETTINGS_PATH)
+        for attempt in range(3):
+            try:
+                os.replace(tmp, SETTINGS_PATH)
+                return
+            except PermissionError:
+                if attempt == 2:
+                    raise
+                time.sleep(0.2)
     except Exception:
         if os.path.exists(tmp):
             os.remove(tmp)

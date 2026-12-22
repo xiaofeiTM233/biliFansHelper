@@ -2,7 +2,6 @@
 import asyncio
 import json
 from contextlib import asynccontextmanager
-from pathlib import Path
 
 import aiohttp
 from fastapi import FastAPI, HTTPException
@@ -10,14 +9,15 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from src.config import SETTINGS_PATH, Settings, load_settings, save_settings
+from src.config import Settings, load_settings, save_settings
 from src.log import get_recent_logs, setup_logging
+from src.paths import BASE_DIR, RESOURCE_DIR
 from src.scheduler import AccountWorker, Scheduler
 
 setup_logging()
 
-STORE_PATH = Path("store.json")
-PANEL_DIR = Path(__file__).parent / "panel" / "out"
+STORE_PATH = BASE_DIR / "store.json"
+PANEL_DIR = RESOURCE_DIR / "panel" / "out"
 
 
 def load_accounts() -> list[dict]:
@@ -170,3 +170,9 @@ if PANEL_DIR.exists():
         return FileResponse(PANEL_DIR / "logs.html")
 
     app.mount("/", StaticFiles(directory=str(PANEL_DIR), html=True), name="panel")
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="0.0.0.0", port=5700)

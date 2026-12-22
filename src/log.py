@@ -1,11 +1,12 @@
 # src/log.py
 import sys
 from collections import deque
-from pathlib import Path
 
 from loguru import logger
 
-LOG_DIR = Path("logs")
+from .paths import BASE_DIR
+
+LOG_DIR = BASE_DIR / "logs"
 BUFFER_SIZE = 500
 
 # 环形缓冲保存最近日志，/api/logs 从这里拉取，避免每次读文件
