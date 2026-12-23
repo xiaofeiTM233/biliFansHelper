@@ -33,10 +33,23 @@ for algo in ["sha512", "sha3_512", "sha384", "sha3_384", "blake2b"]:
     expect = hashlib.new(algo, expect.encode()).hexdigest()
 assert client_sign(sample, [3, 7, 2, 6, 8]) == expect, "动态规则链与固定链输出不一致"
 
-# 规则 10 未实现，应抛出降级异常
+# 规则 10 为 ripemd160、11 为 whirlpool，与 libcrypto_c.so 的 shared_hash_compute 跳转表一致
+sample_text = json.dumps(sample, separators=(",", ":")).encode()
+assert client_sign(sample, [10]) == hashlib.new("ripemd160", sample_text).hexdigest(), (
+    "10 号规则应为 ripemd160"
+)
+from src.crypto import whirlpool_hex
+
+whirlpool_of_empty = "19fa61d75522a4669b44e39c1d2e1726c530232130d407f89afee0964997f7a73e83be698b288febcf88e3e03c4f0757ea8964e59b63d93708b138cc42a66eb3"
+assert whirlpool_hex(b"") == whirlpool_of_empty, "whirlpool 实现应匹配 ISO 官方向量"
+assert client_sign(sample, [11]) == whirlpool_hex(sample_text), (
+    "11 号规则应为 whirlpool"
+)
+
+# 越界规则号仍应抛出降级异常
 try:
-    client_sign(sample, [10])
-    raise AssertionError("含 10 号规则未抛降级异常")
+    client_sign(sample, [12])
+    raise AssertionError("越界规则号未抛降级异常")
 except HeartbeatSignUnavailable:
     pass
 
@@ -60,6 +73,8 @@ async def fake_request(
                 "timestamp": 1,
             },
         }
+    if url.endswith("mobileHeartBeat"):
+        return {"code": 0, "data": {"timestamp": 5000, "secret_key": "k2"}}
     return {"code": 0, "data": {}}
 
 
@@ -101,5 +116,31 @@ assert len(session.buvid) == 37 and session.buvid.startswith("XU"), (
     "会话 buvid 应为 XU 前缀的 37 位"
 )
 assert set(session.buvid[2:]) <= set("0123456789ABCDEF"), "会话 buvid 应为大写十六进制"
+
+# 心跳包：业务字段 + client_sign + 公共参数与 APP sign 全部进表单体，与 App 的 Ktor 公共参数插件一致
+asyncio.run(api.mobile_heart_beat(session))
+method, url, params, form, _ = captured[-1]
+assert method == "POST" and url.endswith("/heartbeat/mobileHeartBeat"), "心跳包地址不符"
+assert not params, "心跳包公共参数应进表单体而非查询串"
+assert {
+    "client_sign",
+    "sign",
+    "access_key",
+    "appkey",
+    "ts",
+    "actionKey",
+    "device",
+} <= set(form), "心跳包应带 client_sign、登录凭证、APP sign 与公共参数"
+signed_fields = {k: v for k, v in form.items() if k != "sign"}
+assert form["sign"] == app_sign(signed_fields)["sign"], (
+    "心跳包 APP sign 应覆盖全部表单字段"
+)
+assert form["seq_id"] == "1" and form["secret_key"] == "k", (
+    "心跳包 seq 从 1 起且携带入口返回的 secret_key"
+)
+# 响应 timestamp 重新锚定下一包的时间基准
+assert session.entry_timestamp == 5000 and session.accumulated == 0, (
+    "心跳响应应重新锚定 timestamp"
+)
 
 print("verify api sign: OK")

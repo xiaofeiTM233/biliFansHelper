@@ -6,13 +6,26 @@ import random
 import string
 import time
 import uuid
-from typing import Any, AsyncGenerator, Optional
+from collections.abc import AsyncGenerator
 from urllib.parse import urlencode
 
 import aiohttp
 
+from .crypto import ripemd160_hex, whirlpool_hex
+
 APPKEY = "4409e2ce8ffd12b8"
 APPSEC = "59b43e04ad6965f34319062b478f83dd"
+
+# App 拦截器 addCommonParam 注入的公共参数；getInfoByRoom 等接口对 device/build 做必需校验
+APP_COMMON = {
+    "platform": "android",
+    "mobi_app": "android",
+    "build": 6731100,
+    "channel": "xiaomi",
+    "device": "android",
+    "c_locale": "zh_CN",
+    "s_locale": "zh_CN",
+}
 
 APP_HEADERS = {
     "User-Agent": "Mozilla/5.0 BiliDroid/6.73.1 (bbcallen@gmail.com) os/android model/Mi 10 Pro mobi_app/android build/6731100 channel/xiaomi innerVer/6731110 osVer/12 network/2",
@@ -56,7 +69,14 @@ def random_string(length: int) -> str:
 class HeartbeatSession:
     # 单房间观看会话：入口包返回的动态参数与心跳推进状态，会话内标识保持不变
 
-    def __init__(self, room_id: int, anchor_id: int, parent_id: int, area_id: int, up_session: str = ""):
+    def __init__(
+        self,
+        room_id: int,
+        anchor_id: int,
+        parent_id: int,
+        area_id: int,
+        up_session: str = "",
+    ):
         self.room_id = room_id
         self.anchor_id = anchor_id
         self.parent_id = parent_id
@@ -92,29 +112,40 @@ class HeartbeatSession:
         self.last_beat_ts = now
 
 
-# 心跳签名 12 规则表；10 号算法未逆向到，遇到含 10 的 secret_rule 直接降级
+# 心跳签名 12 规则表，顺序对应 libcrypto_c.so 中 shared_hash_compute 的跳转表
 _HEARTBEAT_RULES = [
-    "sha224", "sha256", "sha384", "sha512",
-    "sha3_224", "sha3_256", "sha3_384", "sha3_512",
-    "blake2b", "blake2s",
-    None,
-    "whirlpool",
+    "sha224",
+    "sha256",
+    "sha384",
+    "sha512",
+    "sha3_224",
+    "sha3_256",
+    "sha3_384",
+    "sha3_512",
+    "blake2b",
+    "blake2s",
+    ripemd160_hex,
+    whirlpool_hex,
 ]
+
+
+def _rule_digest(rule: int, data: bytes) -> str:
+    # 10 号 ripemd160 与 11 号 whirlpool 走纯 Python 实现，其余交给 hashlib
+    algo = _HEARTBEAT_RULES[rule]
+    if callable(algo):
+        return algo(data)
+    return hashlib.new(algo, data).hexdigest()
 
 
 def client_sign(data: dict, secret_rule: list[int]) -> str:
     # 心跳签名：表单字段 JSON 序列化后按 secret_rule 链式哈希，小写 hex 不加盐
-    text = json.dumps(data, separators=(",", ":"))
+    text = json.dumps(data, separators=(",", ":")).encode()
     for rule in secret_rule:
-        algo = _HEARTBEAT_RULES[rule]
-        if algo is None:
-            raise HeartbeatSignUnavailable(f"secret_rule 含未实现的 10 号规则: {secret_rule}")
         try:
-            text = hashlib.new(algo, text.encode()).hexdigest()
-        except ValueError as e:
-            # whirlpool 依赖 OpenSSL 支持，缺失时与 10 号同等降级
-            raise HeartbeatSignUnavailable(f"哈希算法不可用: {algo}") from e
-    return text
+            text = _rule_digest(rule, text).encode()
+        except (IndexError, ValueError) as e:
+            raise HeartbeatSignUnavailable(f"规则 {rule} 不可用: {secret_rule}") from e
+    return text.decode()
 
 
 class BiliApi:
@@ -123,19 +154,31 @@ class BiliApi:
         self.session = session
         self.uid = uid
 
-    async def _request(self, method: str, url: str, *, params: Optional[dict] = None,
-                       data: Optional[dict] = None, tries: int = 3,
-                       headers: Optional[dict] = None) -> dict:
+    async def _request(
+        self,
+        method: str,
+        url: str,
+        *,
+        params: dict | None = None,
+        data: dict | None = None,
+        tries: int = 3,
+        headers: dict | None = None,
+    ) -> dict:
         # 返回完整 payload（含 message），弹幕类接口需要靠 message 判断软拦截
         for attempt in range(1, tries + 1):
             try:
-                async with self.session.request(method, url, params=params, data=data,
-                                                headers={**APP_HEADERS, **(headers or {})}) as resp:
+                async with self.session.request(
+                    method,
+                    url,
+                    params=params,
+                    data=data,
+                    headers={**APP_HEADERS, **(headers or {})},
+                ) as resp:
                     payload = await resp.json(content_type=None)
                 if payload.get("code") != 0:
                     raise BiliApiError(payload["code"], payload.get("message", ""))
                 return payload
-            except (aiohttp.ClientError, asyncio.TimeoutError):
+            except (TimeoutError, aiohttp.ClientError):
                 if attempt == tries:
                     raise
                 await asyncio.sleep(1)
@@ -148,14 +191,17 @@ class BiliApi:
         return {}
 
     def _signed(self, params: dict) -> dict:
-        # 全接口统一带 ts 与登录凭证后签名
-        return app_sign({
-            "access_key": self.access_key,
-            "actionKey": "appkey",
-            "appkey": APPKEY,
-            "ts": int(time.time()),
-            **params,
-        })
+        # 公共参数与登录凭证合并后签名；调用方传入的同名参数覆盖默认值
+        return app_sign(
+            {
+                **APP_COMMON,
+                "access_key": self.access_key,
+                "actionKey": "appkey",
+                "appkey": APPKEY,
+                "ts": int(time.time()),
+                **params,
+            }
+        )
 
     # ---------- 执行类 ----------
 
@@ -163,18 +209,25 @@ class BiliApi:
         # 凭证在 URL 签名，弹幕内容在 body；code 0 但 message 非空属软拦截，重发保底文案
         url = f"{LIVE_API}/xlive/app-room/v1/dM/sendmsg"
         params = self._signed({})
-        body = {"cid": room_id, "msg": msg, "rnd": int(time.time()),
-                "color": "16777215", "fontsize": "25"}
+        body = {
+            "cid": room_id,
+            "msg": msg,
+            "rnd": int(time.time()),
+            "color": "16777215",
+            "fontsize": "25",
+        }
         payload = await self._request("POST", url, params=params, data=body)
         if payload.get("message"):
             body["msg"] = "111"
             await asyncio.sleep(3)
-            payload = await self._request("POST", url, params=self._signed({}), data=body)
+            payload = await self._request(
+                "POST", url, params=self._signed({}), data=body
+            )
         return json.loads(payload["data"]["mode_info"]["extra"])["content"]
 
     async def like_interact_v3(self, room_id: int, anchor_id: int, uid: int) -> None:
-        # 点赞按实测可用的 curl 调用：参数放查询串且只带 access_key 不签名，请求头为 PC 客户端 UA 与 x-bili-mid；
-        # click_time 按约定直接写 300
+        # 点赞不用 App 的 POST 表单签名形式（实测被风控返 -352），沿用 web 风格：参数放查询串、仅 access_key 不签名，
+        # 请求头为 PC 客户端 UA 与 x-bili-mid；-352 为鉴权通过后的风控拦截，由账号风控等级决定而非凭证错误
         url = f"{LIVE_API}/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3"
         params = {
             "access_key": self.access_key,
@@ -188,12 +241,14 @@ class BiliApi:
 
     async def wear_medal(self, medal_id: int) -> None:
         url = f"{LIVE_API}/xlive/app-ucenter/v1/fansMedal/wear"
-        data = self._signed({
-            "medal_id": medal_id,
-            "platform": "android",
-            "type": "1",
-            "version": "0",
-        })
+        data = self._signed(
+            {
+                "medal_id": medal_id,
+                "platform": "android",
+                "type": "1",
+                "version": "0",
+            }
+        )
         await self._request("POST", url, data=data)
 
     async def do_sign(self) -> dict:
@@ -204,7 +259,9 @@ class BiliApi:
     async def get_groups(self) -> AsyncGenerator[dict, None]:
         # 应援团列表；web 域名但凭证走同一套 APP 签名
         url = f"{VC_API}/link_group/v1/member/my_groups"
-        payload = await self._request("GET", url, params=self._signed({"build": 0, "mobi_app": "web"}))
+        payload = await self._request(
+            "GET", url, params=self._signed({"build": 0, "mobi_app": "web"})
+        )
         for group in (payload.get("data") or {}).get("list") or []:
             yield group
 
@@ -227,7 +284,9 @@ class BiliApi:
         page = 1
         first = True
         while True:
-            payload = await self._request("GET", url, params=self._signed({"page": page, "page_size": 50}))
+            payload = await self._request(
+                "GET", url, params=self._signed({"page": page, "page_size": 50})
+            )
             data = payload.get("data") or {}
             if first and data.get("special_list"):
                 for item in data["special_list"]:
@@ -250,21 +309,25 @@ class BiliApi:
     async def get_activated_medal_info(self, room_id: int, target_id: int) -> dict:
         # 任务面板：有粉丝牌即可查，与佩戴状态无关；APP 签名直调
         url = f"{LIVE_API}/xlive/app-ucenter/v1/fansMedal/GetActivatedMedalInfo"
-        params = self._signed({
-            "build": 7000000,
-            "mobi_app": "android",
-            "platform": "android",
-            "room_id": room_id,
-            "scene": "club",
-            "target_id": target_id,
-        })
+        params = self._signed(
+            {
+                "build": 7000000,
+                "mobi_app": "android",
+                "platform": "android",
+                "room_id": room_id,
+                "scene": "club",
+                "target_id": target_id,
+            }
+        )
         payload = await self._request("GET", url, params=params)
         return payload.get("data") or {}
 
     async def get_info_by_room(self, room_id: int) -> dict:
         # 房间详情：心跳会话的分区与 up_session 来源；network 参数与密码请求头按 App 的 getInfoByRoom 定义携带
         url = f"{LIVE_API}/xlive/app-room/v1/index/getInfoByRoom"
-        params = self._signed({"room_id": room_id, "network": "wifi", "jump_from": 30000})
+        params = self._signed(
+            {"room_id": room_id, "network": "wifi", "jump_from": 30000}
+        )
         payload = await self._request(
             "GET", url, params=params, headers={"X-Live-Room-Password": ""}
         )
@@ -297,7 +360,7 @@ class BiliApi:
         session.last_beat_ts = int(time.time())
 
     async def mobile_heart_beat(self, session: "HeartbeatSession") -> dict:
-        # 心跳包：业务字段 + client_sign（对业务字段链式哈希）+ 凭证，无 APP sign
+        # 心跳包：业务字段 + client_sign（对业务字段链式哈希）+ 带签名的登录凭证
         url = f"{LIVE_TRACE_API}/xlive/data-interface/v1/heartbeat/mobileHeartBeat"
         session.next_beat()
         form = {
@@ -329,14 +392,13 @@ class BiliApi:
             "player_type": "1",
             "client_ts": str(int(time.time())),
         }
-        form.update(
-            {
-                "client_sign": client_sign(form, session.secret_rule),
-                "access_key": self.access_key,
-                "actionKey": "appkey",
-                "appkey": APPKEY,
-                "ts": int(time.time()),
-            }
-        )
+        # 心跳包与入口包一样由 Ktor 公共参数插件注入凭证并对全部表单字段计算 APP sign
+        form["client_sign"] = client_sign(form, session.secret_rule)
+        form = self._signed(form)
         payload = await self._request("POST", url, data=form)
-        return payload.get("data") or {}
+        data = payload.get("data") or {}
+        # App 以每包响应的 timestamp 重新锚定，下一包 timestamp = 服务端时间 + watch_time，避免客户端时钟漂移
+        if data.get("timestamp"):
+            session.entry_timestamp = int(data["timestamp"])
+            session.accumulated = 0
+        return data
