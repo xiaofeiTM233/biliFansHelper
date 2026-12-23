@@ -35,6 +35,8 @@ class RoomState(BaseModel):
     reach_free_limit: bool = False
     # 0 未知 / 1 直播中 / 2 轮播中，与 getInfoByRoom 的 live_status 取值一致
     live_status: int = 0
+    # 当日已成功上报过点赞，每天每个房间只执行一次，跨天重置状态表时自动清空
+    like_reported: bool = False
     tasks: dict[str, TaskProgress] = Field(default_factory=dict)
     day: str = ""
 
@@ -136,9 +138,8 @@ class AccountState:
 
 # 弹幕内容用 emoji 表情，不携带文字避免风控
 DANMAKU_POOL = ["[鼓掌]", "[打call]", "[么么哒]", "[妙啊]", "[星星眼]"]
-# 点赞任务固定总量（30x10），不进配置
-# 每个房间每日点赞 30 次，与原项目 fansMedalHelper 的循环次数一致；任务面板的 30×10 不是点赞 300 次
-LIKE_TOTAL = 30
+# 每个开播房间每天只上报一次，单次 click_time=300，与 test_like.py 一致
+LIKE_TOTAL = 1
 
 
 class AccountWorker:
@@ -165,6 +166,8 @@ class AccountWorker:
         self.uid = uid
         self.watch_tasks: dict[int, asyncio.Task] = {}
         self.like_tasks: dict[int, asyncio.Task] = {}
+        # 点赞用的指纹 cookie，首次刷新时获取后复用
+        self.buvid3 = ""
 
     def _merged_settings(self) -> Settings:
         return Settings(**{**self.global_settings.model_dump(), **self.overrides})
@@ -228,6 +231,10 @@ class AccountWorker:
     async def refresh(self, room_id: int | None = None) -> None:
         # 刷新即上一轮的复检：panel 更新开播与亲密度，仅对未满或指定房间回填任务面板
         self.state.reset_if_new_day()
+        if self.settings.like_cd != -1 and not self.buvid3:
+            self.buvid3 = await self.api.get_buvid3()
+            if not self.buvid3:
+                logger.warning(f"[{self.state.name}] 未获取到 buvid3，点赞可能失败")
         if not self.state.rooms:
             await self._fill_all_tasks()
             return
@@ -277,7 +284,7 @@ class AccountWorker:
                 await asyncio.sleep(self.settings.danmaku_cd)
 
     def start_like(self, room_id: int | None = None) -> None:
-        # 点赞后台任务：开播中的待做房间各 30 次，按房间跟踪；like_cd=-1 表示关闭
+        # 点赞后台任务：开播中的待做房间每天上报一次，按房间跟踪；like_cd=-1 表示关闭
         if self.settings.like_cd == -1:
             return
         started = 0
@@ -285,7 +292,12 @@ class AccountWorker:
             if room_id is not None and room.room_id != room_id:
                 continue
             progress = room.tasks.get("like")
-            if room.live_status != 1 or progress is None or progress.done:
+            if (
+                room.live_status != 1
+                or progress is None
+                or progress.done
+                or room.like_reported
+            ):
                 continue
             existed = self.like_tasks.get(room.room_id)
             if existed and not existed.done():
@@ -300,11 +312,14 @@ class AccountWorker:
     async def _like_room(self, room: RoomState) -> None:
         for _ in range(LIKE_TOTAL):
             try:
-                await self.api.like_interact_v3(room.room_id, room.anchor_id)
+                await self.api.like_interact_v3(
+                    room.room_id, room.anchor_id, self.uid, self.buvid3
+                )
             except BiliApiError as e:
                 logger.warning(f"[{self.state.name}] 点赞失败 room={room.room_id}: {e}")
                 return
             await asyncio.sleep(self.settings.like_cd)
+        room.like_reported = True
 
     def ensure_watch(self, room_id: int | None = None) -> None:
         # 开播中的待做房间补建心跳会话；已建或已完成跳过，可按房间单独执行

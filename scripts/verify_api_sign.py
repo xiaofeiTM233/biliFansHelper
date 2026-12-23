@@ -42,8 +42,10 @@ except HeartbeatSignUnavailable:
 captured = []
 
 
-async def fake_request(self, method, url, *, params=None, data=None, tries=3):
-    captured.append((method, url, dict(data or {})))
+async def fake_request(
+    self, method, url, *, params=None, data=None, tries=3, headers=None
+):
+    captured.append((method, url, dict(data or {}), dict(headers or {})))
     if url.endswith("mobileEntry"):
         return {
             "code": 0,
@@ -59,21 +61,27 @@ async def fake_request(self, method, url, *, params=None, data=None, tries=3):
 
 BiliApi._request = fake_request
 api = BiliApi("ak-demo", None)
-asyncio.run(api.like_interact_v3(100, 2002))
-method, url, form = captured[-1]
+asyncio.run(api.like_interact_v3(100, 2002, 42, "{{SECRET_wscq4fot}}"))
+method, url, form, headers = captured[-1]
 assert method == "POST" and url.endswith("/like/likeReportV3"), "点赞接口地址不符"
-assert form["click_time"] == 1 and form["uid"] == 2002 and form["anchor_id"] == 2002, (
-    "点赞应单次计数且 uid 传主播"
+# 与 test_like.py 一致：单次上报 300 个赞，uid 传自己的 mid，不带 ts
+assert form["click_time"] == 300 and form["uid"] == 42 and form["anchor_id"] == 2002, (
+    "点赞表单与 test_like.py 不一致"
 )
 assert "ts" not in form and form["access_key"] == "ak-demo", (
-    "点赞请求字段与原项目不一致"
+    "点赞请求字段与 test_like.py 不一致"
 )
 unsigned = {key: value for key, value in form.items() if key != "sign"}
 assert form["sign"] == app_sign(unsigned)["sign"], "点赞 sign 与表单不符"
+assert (
+    headers["x-bili-mid"] == "42" and headers["Cookie"] == "buvid3={{SECRET_wscq4fot}}"
+), "点赞应带 x-bili-mid 与 buvid3 cookie"
+asyncio.run(api.like_interact_v3(100, 2002, 42))
+assert "Cookie" not in captured[-1][3], "无 buvid3 时不带 Cookie"
 
 session = HeartbeatSession(100, 2002, 6, 283)
 asyncio.run(api.mobile_entry(session))
-method, url, form = captured[-1]
+method, url, form, _ = captured[-1]
 assert method == "POST" and url.endswith("/heartbeat/mobileEntry"), "入口包地址不符"
 assert {"access_key", "actionKey", "appkey", "ts", "sign"} <= set(form), (
     "入口包应带登录凭证与 APP sign"

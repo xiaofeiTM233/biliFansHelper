@@ -429,7 +429,7 @@ export default function SettingsPage() {
             <Col xs={24} md={6}>
               <Form.Item
                 name="like_cd"
-                label="点赞间隔秒（-1 关闭，每个房间固定 30 次）"
+                label="点赞间隔秒（-1 关闭，每个开播房间每天上报 1 次）"
                 rules={[{ required: true }]}
               >
                 <InputNumber min={-1} style={{ width: "100%" }} />

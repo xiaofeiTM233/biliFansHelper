@@ -56,8 +56,11 @@ class StubApi:
         self.danmaku_sent.append((room_id, msg))
         return msg
 
-    async def like_interact_v3(self, room_id, anchor_id):
-        self.likes.append(room_id)
+    async def like_interact_v3(self, room_id, anchor_id, uid, buvid3=""):
+        self.likes.append((room_id, uid, buvid3))
+
+    async def get_buvid3(self):
+        return "b3"
 
 
 async def main() -> None:
@@ -110,12 +113,17 @@ async def main() -> None:
     await worker.run_danmaku(room_id=100)
     assert {room for room, _ in stub.danmaku_sent} == {100}
 
+    worker.buvid3 = "b3"
     worker.start_like(room_id=100)
     assert not worker.like_tasks
     worker.start_like(room_id=200)
     assert 200 in worker.like_tasks and 100 not in worker.like_tasks
     await worker.like_tasks[200]
-    assert len(stub.likes) == 30 and set(stub.likes) == {200}
+    # 单次上报 300 个赞且带上自己的 uid 与 buvid3，同一房间当天不再重复
+    assert stub.likes == [(200, 42, "b3")], stub.likes
+    worker.start_like(room_id=200)
+    await asyncio.sleep(0)
+    assert len(stub.likes) == 1 and worker.state.rooms[200].like_reported is True
 
     # 手动任务入口：按账号与房间单独执行
     scheduler.workers.append(worker)

@@ -21,6 +21,13 @@ LIVE_API = "https://api.live.bilibili.com"
 LIVE_TRACE_API = "https://live-trace.bilibili.com"
 APP_API = "https://app.bilibili.com"
 VC_API = "https://api.vc.bilibili.com"
+WEB_API = "https://api.bilibili.com"
+
+# 指纹等 web 接口使用浏览器身份，与 APP 请求头区分
+WEB_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Referer": "https://www.bilibili.com/",
+}
 
 
 class BiliApiError(Exception):
@@ -117,12 +124,13 @@ class BiliApi:
         self.uid = uid
 
     async def _request(self, method: str, url: str, *, params: Optional[dict] = None,
-                       data: Optional[dict] = None, tries: int = 3) -> dict:
+                       data: Optional[dict] = None, tries: int = 3,
+                       headers: Optional[dict] = None) -> dict:
         # 返回完整 payload（含 message），弹幕类接口需要靠 message 判断软拦截
         for attempt in range(1, tries + 1):
             try:
                 async with self.session.request(method, url, params=params, data=data,
-                                                headers=APP_HEADERS) as resp:
+                                                headers={**APP_HEADERS, **(headers or {})}) as resp:
                     payload = await resp.json(content_type=None)
                 if payload.get("code") != 0:
                     raise BiliApiError(payload["code"], payload.get("message", ""))
@@ -164,19 +172,32 @@ class BiliApi:
             payload = await self._request("POST", url, params=self._signed({}), data=body)
         return json.loads(payload["data"]["mode_info"]["extra"])["content"]
 
-    async def like_interact_v3(self, room_id: int, anchor_id: int) -> None:
-        # 单次只上报 1 个赞，总量由调度层循环控制；该接口 uid 传主播 uid 且原项目实测请求不带 ts
+    async def get_buvid3(self) -> str:
+        # 点赞接口依赖 buvid3 指纹 cookie 过风控，按 test_like.py 从指纹接口获取，失败时返回空串由调用方告警
+        url = f"{WEB_API}/x/frontend/finger/spi"
+        try:
+            async with self.session.get(url, headers=WEB_HEADERS) as resp:
+                payload = await resp.json(content_type=None)
+        except (aiohttp.ClientError, TimeoutError, ValueError):
+            return ""
+        return str((payload.get("data") or {}).get("b_3") or "")
+
+    async def like_interact_v3(self, room_id: int, anchor_id: int, uid: int, buvid3: str = "") -> None:
+        # 按 test_like.py 的调用方式：单次上报 300 个赞，uid 传自己的 mid，不带 ts，另带 x-bili-mid 与 buvid3
         url = f"{LIVE_API}/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3"
         data = app_sign({
             "access_key": self.access_key,
             "actionKey": "appkey",
             "appkey": APPKEY,
-            "click_time": 1,
+            "click_time": 300,
             "room_id": room_id,
             "anchor_id": anchor_id,
-            "uid": anchor_id,
+            "uid": uid,
         })
-        await self._request("POST", url, data=data)
+        headers = {"x-bili-mid": str(uid)}
+        if buvid3:
+            headers["Cookie"] = f"buvid3={buvid3}"
+        await self._request("POST", url, data=data, headers=headers)
 
     async def wear_medal(self, medal_id: int) -> None:
         url = f"{LIVE_API}/xlive/app-ucenter/v1/fansMedal/wear"
