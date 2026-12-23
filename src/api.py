@@ -263,7 +263,7 @@ class BiliApi:
     # ---------- 心跳链路 ----------
 
     async def mobile_entry(self, session: "HeartbeatSession") -> None:
-        # 入口包不带 client_sign（签名规则由本包返回），seq_id 固定 0
+        # 入口包不带 client_sign（签名规则由本包返回），但与其他接口一样带登录凭证与 APP sign；seq_id 固定 0
         url = f"{LIVE_TRACE_API}/xlive/data-interface/v1/heartbeat/mobileEntry"
         form = {
             "platform": "android",
@@ -277,7 +277,7 @@ class BiliApi:
             "is_patch": "0",
             "up_id": str(session.anchor_id),
         }
-        payload = await self._request("POST", url, data=form)
+        payload = await self._request("POST", url, data=self._signed(form))
         data = payload.get("data") or {}
         session.secret_key = data.get("secret_key", "")
         session.secret_rule = data.get("secret_rule", [])
@@ -285,10 +285,6 @@ class BiliApi:
         session.heartbeat_interval = int(data.get("heartbeat_interval") or 300)
         session.entry_timestamp = int(data.get("timestamp") or int(time.time()))
         session.last_beat_ts = int(time.time())
-        self._log.info(
-            f"心跳会话建立 room={session.room_id} interval={session.heartbeat_interval} "
-            f"rule={session.secret_rule}"
-        )
 
     async def mobile_heart_beat(self, session: "HeartbeatSession") -> dict:
         # 心跳包：业务字段 + client_sign（对业务字段链式哈希）+ 凭证，无 APP sign

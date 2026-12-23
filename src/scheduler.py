@@ -347,6 +347,10 @@ class AccountWorker:
                 f"[{self.state.name}] 观看会话建立失败 room={room.room_id}: {e}"
             )
             return
+        logger.info(
+            f"[{self.state.name}] 观看会话建立 room={room.room_id} "
+            f"interval={session.heartbeat_interval}"
+        )
         while True:
             await asyncio.sleep(self.settings.watchinglive_cd)
             state = self.state.rooms.get(room.room_id)
