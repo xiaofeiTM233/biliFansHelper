@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.api import (
+    LIKE_HEADERS,
     BiliApi,
     HeartbeatSession,
     HeartbeatSignUnavailable,
@@ -42,8 +43,12 @@ except HeartbeatSignUnavailable:
 captured = []
 
 
-async def fake_request(self, method, url, *, params=None, data=None, tries=3):
-    captured.append((method, url, dict(data or {})))
+async def fake_request(
+    self, method, url, *, params=None, data=None, tries=3, headers=None
+):
+    captured.append(
+        (method, url, dict(params or {}), dict(data or {}), dict(headers or {}))
+    )
     if url.endswith("mobileEntry"):
         return {
             "code": 0,
@@ -60,23 +65,25 @@ async def fake_request(self, method, url, *, params=None, data=None, tries=3):
 BiliApi._request = fake_request
 api = BiliApi("ak-demo", None)
 asyncio.run(api.like_interact_v3(100, 2002, 42))
-method, url, form = captured[-1]
+method, url, query, form, headers = captured[-1]
 assert method == "POST" and url.endswith("/like/likeReportV3"), "点赞接口地址不符"
-# APP 点赞：业务字段与公共参数合并进表单后一次签名，click_time 按约定直接写 300
-assert form["click_time"] == 300 and form["uid"] == 42 and form["anchor_id"] == 2002, (
-    "点赞表单与约定不一致"
-)
-common = {"access_key", "appkey", "build", "mobi_app", "platform", "ts", "sign"}
-assert common <= set(form), "点赞表单应合并 App 公共参数"
-assert form["platform"] == "android" and form["mobi_app"] == "android", (
-    "点赞公共参数取值与 App 不一致"
-)
-unsigned = {key: value for key, value in form.items() if key != "sign"}
-assert form["sign"] == app_sign(unsigned)["sign"], "点赞 sign 与表单不符"
+# 点赞按实测可用的 curl：参数放查询串且只带 access_key 不签名，请求头为 PC 客户端 UA 与 x-bili-mid
+assert query == {
+    "access_key": "ak-demo",
+    "click_time": 300,
+    "room_id": 100,
+    "anchor_id": 2002,
+    "uid": 42,
+}, "点赞查询串与 curl 不一致"
+assert not form, "点赞不应带表单"
+assert (
+    headers["x-bili-mid"] == "42"
+    and headers["User-Agent"] == LIKE_HEADERS["User-Agent"]
+), "点赞请求头与 curl 不一致"
 
 session = HeartbeatSession(100, 2002, 6, 283)
 asyncio.run(api.mobile_entry(session))
-method, url, form = captured[-1]
+method, url, _, form, _ = captured[-1]
 assert method == "POST" and url.endswith("/heartbeat/mobileEntry"), "入口包地址不符"
 assert {"access_key", "actionKey", "appkey", "ts", "sign"} <= set(form), (
     "入口包应带登录凭证与 APP sign"

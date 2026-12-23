@@ -22,6 +22,11 @@ LIVE_TRACE_API = "https://live-trace.bilibili.com"
 APP_API = "https://app.bilibili.com"
 VC_API = "https://api.vc.bilibili.com"
 
+# 点赞沿用实测可用的 PC 客户端请求头
+LIKE_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) bilibili_pc/1.17.6 Chrome/108.0.5359.215 Electron/22.3.27 Safari/537.36 build/1001017008",
+}
+
 
 class BiliApiError(Exception):
     def __init__(self, code: int, msg: str):
@@ -117,12 +122,13 @@ class BiliApi:
         self.uid = uid
 
     async def _request(self, method: str, url: str, *, params: Optional[dict] = None,
-                       data: Optional[dict] = None, tries: int = 3) -> dict:
+                       data: Optional[dict] = None, tries: int = 3,
+                       headers: Optional[dict] = None) -> dict:
         # 返回完整 payload（含 message），弹幕类接口需要靠 message 判断软拦截
         for attempt in range(1, tries + 1):
             try:
                 async with self.session.request(method, url, params=params, data=data,
-                                                headers=APP_HEADERS) as resp:
+                                                headers={**APP_HEADERS, **(headers or {})}) as resp:
                     payload = await resp.json(content_type=None)
                 if payload.get("code") != 0:
                     raise BiliApiError(payload["code"], payload.get("message", ""))
@@ -165,19 +171,18 @@ class BiliApi:
         return json.loads(payload["data"]["mode_info"]["extra"])["content"]
 
     async def like_interact_v3(self, room_id: int, anchor_id: int, uid: int) -> None:
-        # APP 点赞：业务字段与公共参数合并进表单后一次签名，与 App 的 likeReportV3 调用一致；
-        # click_time 按约定直接写 300 完成当日点赞任务
+        # 点赞按实测可用的 curl 调用：参数放查询串且只带 access_key 不签名，请求头为 PC 客户端 UA 与 x-bili-mid；
+        # click_time 按约定直接写 300
         url = f"{LIVE_API}/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3"
-        data = self._signed({
-            "build": 7000000,
-            "mobi_app": "android",
-            "platform": "android",
+        params = {
+            "access_key": self.access_key,
+            "click_time": 300,
             "room_id": room_id,
             "anchor_id": anchor_id,
             "uid": uid,
-            "click_time": 300,
-        })
-        await self._request("POST", url, data=data)
+        }
+        headers = {**LIKE_HEADERS, "x-bili-mid": str(uid)}
+        await self._request("POST", url, params=params, headers=headers)
 
     async def wear_medal(self, medal_id: int) -> None:
         url = f"{LIVE_API}/xlive/app-ucenter/v1/fansMedal/wear"
