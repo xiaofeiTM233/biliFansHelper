@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 import json
 import sys
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -94,5 +95,11 @@ assert "client_sign" not in form and form["seq_id"] == "0", (
 assert session.secret_key == "k" and session.heartbeat_interval == 300, (
     "入口返回未回填会话"
 )
+# 会话标识格式与 App 一致：uuid 为标准 UUID 串，buvid 为 XU 前缀加 35 位大写十六进制
+assert str(uuid.UUID(session.uuid)) == session.uuid, "会话 uuid 应为标准 UUID 串"
+assert len(session.buvid) == 37 and session.buvid.startswith("XU"), (
+    "会话 buvid 应为 XU 前缀的 37 位"
+)
+assert set(session.buvid[2:]) <= set("0123456789ABCDEF"), "会话 buvid 应为大写十六进制"
 
 print("verify api sign: OK")

@@ -341,18 +341,24 @@ class AccountWorker:
         # 会话内每 60s 一包；下播、完成、风控码即终止
         try:
             detail = await self.api.get_info_by_room(room.room_id)
-            info = detail.get("room_info", {})
-            session = HeartbeatSession(
-                room.room_id,
-                room.anchor_id,
-                info.get("parent_area_id", 6),
-                info.get("area_id", 283),
-                info.get("up_session", ""),
+        except BiliApiError as e:
+            logger.warning(
+                f"[{self.state.name}] 房间详情获取失败 room={room.room_id}: {e}"
             )
+            return
+        info = detail.get("room_info", {})
+        session = HeartbeatSession(
+            room.room_id,
+            room.anchor_id,
+            info.get("parent_area_id", 6),
+            info.get("area_id", 283),
+            info.get("up_session", ""),
+        )
+        try:
             await self.api.mobile_entry(session)
         except (BiliApiError, HeartbeatSignUnavailable) as e:
             logger.warning(
-                f"[{self.state.name}] 观看会话建立失败 room={room.room_id}: {e}"
+                f"[{self.state.name}] 心跳入口包失败 room={room.room_id}: {e}"
             )
             return
         logger.info(

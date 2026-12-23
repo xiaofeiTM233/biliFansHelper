@@ -5,6 +5,7 @@ import json
 import random
 import string
 import time
+import uuid
 from typing import Any, AsyncGenerator, Optional
 from urllib.parse import urlencode
 
@@ -61,8 +62,9 @@ class HeartbeatSession:
         self.parent_id = parent_id
         self.area_id = area_id
         self.up_session = up_session
-        self.uuid = random_string(32)
-        self.buvid = random_string(37).upper()
+        # 标识格式对齐 App：uuid 为标准 UUID 串，buvid 为 XU 前缀加 35 位大写十六进制
+        self.uuid = str(uuid.uuid4())
+        self.buvid = "XU" + "".join(random.choices("0123456789ABCDEF", k=35))
         self.gu_id = random_string(43)
         self.visit_id = random_string(32)
         self.click_id = random_string(43)
@@ -260,10 +262,12 @@ class BiliApi:
         return payload.get("data") or {}
 
     async def get_info_by_room(self, room_id: int) -> dict:
-        # 房间详情：心跳会话的分区与 up_session 来源
+        # 房间详情：心跳会话的分区与 up_session 来源；network 参数与密码请求头按 App 的 getInfoByRoom 定义携带
         url = f"{LIVE_API}/xlive/app-room/v1/index/getInfoByRoom"
-        params = self._signed({"room_id": room_id, "jump_from": 30000})
-        payload = await self._request("GET", url, params=params)
+        params = self._signed({"room_id": room_id, "network": "wifi", "jump_from": 30000})
+        payload = await self._request(
+            "GET", url, params=params, headers={"X-Live-Room-Password": ""}
+        )
         return payload.get("data") or {}
 
     # ---------- 心跳链路 ----------
