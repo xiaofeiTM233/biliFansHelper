@@ -299,7 +299,7 @@ class AccountWorker:
     async def _like_room(self, room: RoomState) -> None:
         for _ in range(LIKE_TOTAL):
             try:
-                await self.api.like_interact_v3(room.room_id, room.anchor_id, self.uid)
+                await self.api.like_interact_v3(room.room_id, room.anchor_id)
             except BiliApiError as e:
                 logger.warning(f"[{self.state.name}] 点赞失败 room={room.room_id}: {e}")
                 return

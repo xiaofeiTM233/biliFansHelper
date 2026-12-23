@@ -164,14 +164,17 @@ class BiliApi:
             payload = await self._request("POST", url, params=self._signed({}), data=body)
         return json.loads(payload["data"]["mode_info"]["extra"])["content"]
 
-    async def like_interact_v3(self, room_id: int, anchor_id: int, uid: int) -> None:
-        # 点赞上报：click_time 与 APP 内一致取 300
+    async def like_interact_v3(self, room_id: int, anchor_id: int) -> None:
+        # 单次只上报 1 个赞，总量由调度层循环控制；该接口 uid 传主播 uid 且原项目实测请求不带 ts
         url = f"{LIVE_API}/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3"
-        data = self._signed({
-            "click_time": 300,
+        data = app_sign({
+            "access_key": self.access_key,
+            "actionKey": "appkey",
+            "appkey": APPKEY,
+            "click_time": 1,
             "room_id": room_id,
             "anchor_id": anchor_id,
-            "uid": uid,
+            "uid": anchor_id,
         })
         await self._request("POST", url, data=data)
 

@@ -56,7 +56,7 @@ class StubApi:
         self.danmaku_sent.append((room_id, msg))
         return msg
 
-    async def like_interact_v3(self, room_id, anchor_id, uid):
+    async def like_interact_v3(self, room_id, anchor_id):
         self.likes.append(room_id)
 
 
