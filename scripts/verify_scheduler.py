@@ -115,7 +115,7 @@ async def main() -> None:
     worker.start_like(room_id=200)
     assert 200 in worker.like_tasks and 100 not in worker.like_tasks
     await worker.like_tasks[200]
-    assert len(stub.likes) == 300 and set(stub.likes) == {200}
+    assert len(stub.likes) == 30 and set(stub.likes) == {200}
 
     # 手动任务入口：按账号与房间单独执行
     scheduler.workers.append(worker)

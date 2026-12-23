@@ -137,7 +137,8 @@ class AccountState:
 # 弹幕内容用 emoji 表情，不携带文字避免风控
 DANMAKU_POOL = ["[鼓掌]", "[打call]", "[么么哒]", "[妙啊]", "[星星眼]"]
 # 点赞任务固定总量（30x10），不进配置
-LIKE_TOTAL = 300
+# 每个房间每日点赞 30 次，与原项目 fansMedalHelper 的循环次数一致；任务面板的 30×10 不是点赞 300 次
+LIKE_TOTAL = 30
 
 
 class AccountWorker:
@@ -276,7 +277,7 @@ class AccountWorker:
                 await asyncio.sleep(self.settings.danmaku_cd)
 
     def start_like(self, room_id: int | None = None) -> None:
-        # 点赞后台任务：开播中的待做房间各 300 次，按房间跟踪；like_cd=-1 表示关闭
+        # 点赞后台任务：开播中的待做房间各 30 次，按房间跟踪；like_cd=-1 表示关闭
         if self.settings.like_cd == -1:
             return
         started = 0
