@@ -166,12 +166,9 @@ class BiliApi:
         return json.loads(payload["data"]["mode_info"]["extra"])["content"]
 
     async def like_interact_v3(self, room_id: int, anchor_id: int, uid: int) -> None:
-        # APP 点赞：单次上报 300 个赞，uid 传自己的 mid，不带 ts，只需 APP 签名凭证
+        # APP 点赞：单次上报 300 个赞，表单走统一的 APP 签名凭证，请求头带 x-bili-mid
         url = f"{LIVE_API}/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3"
-        data = app_sign({
-            "access_key": self.access_key,
-            "actionKey": "appkey",
-            "appkey": APPKEY,
+        data = self._signed({
             "click_time": 300,
             "room_id": room_id,
             "anchor_id": anchor_id,

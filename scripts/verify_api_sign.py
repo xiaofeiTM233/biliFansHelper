@@ -64,13 +64,11 @@ api = BiliApi("ak-demo", None)
 asyncio.run(api.like_interact_v3(100, 2002, 42))
 method, url, form, headers = captured[-1]
 assert method == "POST" and url.endswith("/like/likeReportV3"), "点赞接口地址不符"
-# 与 test_like.py 一致：单次上报 300 个赞，uid 传自己的 mid，不带 ts
+# APP 点赞：单次上报 300 个赞，uid 传自己的 mid，表单为 access_key + appkey + ts + sign
 assert form["click_time"] == 300 and form["uid"] == 42 and form["anchor_id"] == 2002, (
-    "点赞表单与 test_like.py 不一致"
+    "点赞表单与约定不一致"
 )
-assert "ts" not in form and form["access_key"] == "ak-demo", (
-    "点赞请求字段与 test_like.py 不一致"
-)
+assert {"access_key", "appkey", "ts", "sign"} <= set(form), "点赞请求应带 APP 签名凭证"
 unsigned = {key: value for key, value in form.items() if key != "sign"}
 assert form["sign"] == app_sign(unsigned)["sign"], "点赞 sign 与表单不符"
 assert headers == {"x-bili-mid": "42"}, "点赞只带 x-bili-mid，不带 cookie"
