@@ -117,13 +117,12 @@ class BiliApi:
         self.uid = uid
 
     async def _request(self, method: str, url: str, *, params: Optional[dict] = None,
-                       data: Optional[dict] = None, tries: int = 3,
-                       headers: Optional[dict] = None) -> dict:
+                       data: Optional[dict] = None, tries: int = 3) -> dict:
         # 返回完整 payload（含 message），弹幕类接口需要靠 message 判断软拦截
         for attempt in range(1, tries + 1):
             try:
                 async with self.session.request(method, url, params=params, data=data,
-                                                headers={**APP_HEADERS, **(headers or {})}) as resp:
+                                                headers=APP_HEADERS) as resp:
                     payload = await resp.json(content_type=None)
                 if payload.get("code") != 0:
                     raise BiliApiError(payload["code"], payload.get("message", ""))
@@ -166,15 +165,19 @@ class BiliApi:
         return json.loads(payload["data"]["mode_info"]["extra"])["content"]
 
     async def like_interact_v3(self, room_id: int, anchor_id: int, uid: int) -> None:
-        # APP 点赞：单次上报 300 个赞，表单走统一的 APP 签名凭证，请求头带 x-bili-mid
+        # APP 点赞：业务字段与公共参数合并进表单后一次签名，与 App 的 likeReportV3 调用一致；
+        # click_time 按约定直接写 300 完成当日点赞任务
         url = f"{LIVE_API}/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3"
         data = self._signed({
-            "click_time": 300,
+            "build": 7000000,
+            "mobi_app": "android",
+            "platform": "android",
             "room_id": room_id,
             "anchor_id": anchor_id,
             "uid": uid,
+            "click_time": 300,
         })
-        await self._request("POST", url, data=data, headers={"x-bili-mid": str(uid)})
+        await self._request("POST", url, data=data)
 
     async def wear_medal(self, medal_id: int) -> None:
         url = f"{LIVE_API}/xlive/app-ucenter/v1/fansMedal/wear"
