@@ -166,8 +166,6 @@ class AccountWorker:
         self.uid = uid
         self.watch_tasks: dict[int, asyncio.Task] = {}
         self.like_tasks: dict[int, asyncio.Task] = {}
-        # 点赞用的指纹 cookie，首次刷新时获取后复用
-        self.buvid3 = ""
 
     def _merged_settings(self) -> Settings:
         return Settings(**{**self.global_settings.model_dump(), **self.overrides})
@@ -231,10 +229,6 @@ class AccountWorker:
     async def refresh(self, room_id: int | None = None) -> None:
         # 刷新即上一轮的复检：panel 更新开播与亲密度，仅对未满或指定房间回填任务面板
         self.state.reset_if_new_day()
-        if self.settings.like_cd != -1 and not self.buvid3:
-            self.buvid3 = await self.api.get_buvid3()
-            if not self.buvid3:
-                logger.warning(f"[{self.state.name}] 未获取到 buvid3，点赞可能失败")
         if not self.state.rooms:
             await self._fill_all_tasks()
             return
@@ -312,9 +306,7 @@ class AccountWorker:
     async def _like_room(self, room: RoomState) -> None:
         for _ in range(LIKE_TOTAL):
             try:
-                await self.api.like_interact_v3(
-                    room.room_id, room.anchor_id, self.uid, self.buvid3
-                )
+                await self.api.like_interact_v3(room.room_id, room.anchor_id, self.uid)
             except BiliApiError as e:
                 logger.warning(f"[{self.state.name}] 点赞失败 room={room.room_id}: {e}")
                 return

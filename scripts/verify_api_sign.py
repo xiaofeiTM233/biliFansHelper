@@ -61,7 +61,7 @@ async def fake_request(
 
 BiliApi._request = fake_request
 api = BiliApi("ak-demo", None)
-asyncio.run(api.like_interact_v3(100, 2002, 42, "{{SECRET_wscq4fot}}"))
+asyncio.run(api.like_interact_v3(100, 2002, 42))
 method, url, form, headers = captured[-1]
 assert method == "POST" and url.endswith("/like/likeReportV3"), "点赞接口地址不符"
 # 与 test_like.py 一致：单次上报 300 个赞，uid 传自己的 mid，不带 ts
@@ -73,11 +73,7 @@ assert "ts" not in form and form["access_key"] == "ak-demo", (
 )
 unsigned = {key: value for key, value in form.items() if key != "sign"}
 assert form["sign"] == app_sign(unsigned)["sign"], "点赞 sign 与表单不符"
-assert (
-    headers["x-bili-mid"] == "42" and headers["Cookie"] == "buvid3={{SECRET_wscq4fot}}"
-), "点赞应带 x-bili-mid 与 buvid3 cookie"
-asyncio.run(api.like_interact_v3(100, 2002, 42))
-assert "Cookie" not in captured[-1][3], "无 buvid3 时不带 Cookie"
+assert headers == {"x-bili-mid": "42"}, "点赞只带 x-bili-mid，不带 cookie"
 
 session = HeartbeatSession(100, 2002, 6, 283)
 asyncio.run(api.mobile_entry(session))

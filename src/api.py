@@ -21,13 +21,6 @@ LIVE_API = "https://api.live.bilibili.com"
 LIVE_TRACE_API = "https://live-trace.bilibili.com"
 APP_API = "https://app.bilibili.com"
 VC_API = "https://api.vc.bilibili.com"
-WEB_API = "https://api.bilibili.com"
-
-# 指纹等 web 接口使用浏览器身份，与 APP 请求头区分
-WEB_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-    "Referer": "https://www.bilibili.com/",
-}
 
 
 class BiliApiError(Exception):
@@ -172,18 +165,8 @@ class BiliApi:
             payload = await self._request("POST", url, params=self._signed({}), data=body)
         return json.loads(payload["data"]["mode_info"]["extra"])["content"]
 
-    async def get_buvid3(self) -> str:
-        # 点赞接口依赖 buvid3 指纹 cookie 过风控，按 test_like.py 从指纹接口获取，失败时返回空串由调用方告警
-        url = f"{WEB_API}/x/frontend/finger/spi"
-        try:
-            async with self.session.get(url, headers=WEB_HEADERS) as resp:
-                payload = await resp.json(content_type=None)
-        except (aiohttp.ClientError, TimeoutError, ValueError):
-            return ""
-        return str((payload.get("data") or {}).get("b_3") or "")
-
-    async def like_interact_v3(self, room_id: int, anchor_id: int, uid: int, buvid3: str = "") -> None:
-        # 按 test_like.py 的调用方式：单次上报 300 个赞，uid 传自己的 mid，不带 ts，另带 x-bili-mid 与 buvid3
+    async def like_interact_v3(self, room_id: int, anchor_id: int, uid: int) -> None:
+        # APP 点赞：单次上报 300 个赞，uid 传自己的 mid，不带 ts，只需 APP 签名凭证
         url = f"{LIVE_API}/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3"
         data = app_sign({
             "access_key": self.access_key,
@@ -194,10 +177,7 @@ class BiliApi:
             "anchor_id": anchor_id,
             "uid": uid,
         })
-        headers = {"x-bili-mid": str(uid)}
-        if buvid3:
-            headers["Cookie"] = f"buvid3={buvid3}"
-        await self._request("POST", url, data=data, headers=headers)
+        await self._request("POST", url, data=data, headers={"x-bili-mid": str(uid)})
 
     async def wear_medal(self, medal_id: int) -> None:
         url = f"{LIVE_API}/xlive/app-ucenter/v1/fansMedal/wear"
