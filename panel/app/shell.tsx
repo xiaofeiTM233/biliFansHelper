@@ -1,11 +1,12 @@
 "use client";
 
-import { Layout, Menu, Tag, Typography, theme } from "antd";
+import { ConfigProvider, Layout, Menu, Tag, Typography, theme } from "antd";
 import type { MenuProps } from "antd";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState, type ReactNode, type SVGProps } from "react";
 
-function MenuIcon({ children }: { children: React.ReactNode }) {
+// antd 会向图标注入 item-icon 类名，必须透传到 svg，菜单项才会按规则留出图标与文字的间距
+function MenuIcon({ children, ...props }: SVGProps<SVGSVGElement> & { children: ReactNode }) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -13,9 +14,11 @@ function MenuIcon({ children }: { children: React.ReactNode }) {
       height="16"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.7"
+      strokeWidth={1.7}
       strokeLinecap="round"
       strokeLinejoin="round"
+      aria-hidden="true"
+      {...props}
     >
       {children}
     </svg>
@@ -78,48 +81,118 @@ const PAGE_TITLES: Record<string, string> = {
   "/logs": "日志",
 };
 
-export default function AppShell({ children }: { children: React.ReactNode }) {
+export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { token } = theme.useToken();
   const [collapsed, setCollapsed] = useState(false);
   const current = pathname === "/" ? "/" : pathname.replace(/\/+$/, "");
+  const borderColor = token.colorBorderSecondary;
+
+  // 菜单项留出外边距并使用小圆角，选中态沿用全局主题的浅色主色底
+  const siderTheme = useMemo(
+    () => ({
+      components: {
+        Menu: {
+          itemMarginInline: 8,
+          itemBorderRadius: 6,
+          iconMarginInlineEnd: 10,
+          itemHoverColor: token.colorPrimaryHover,
+        },
+      },
+    }),
+    [token.colorPrimaryHover]
+  );
+
+  const collapseLabel = collapsed ? "展开侧栏" : "收起侧栏";
 
   return (
     <Layout style={{ minHeight: "100vh" }}>
       <Layout.Sider
-        collapsible
         collapsed={collapsed}
-        onCollapse={setCollapsed}
-        theme="dark"
+        trigger={null}
+        collapsedWidth={64}
         width={208}
-        style={{ borderRight: "1px solid #1f1f1f" }}
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          background: token.colorBgContainer,
+          borderRight: `1px solid ${borderColor}`,
+        }}
       >
         <div
           style={{
             height: 64,
+            flexShrink: 0,
             display: "flex",
             alignItems: "center",
-            justifyContent: "center",
-            gap: 8,
-            color: token.colorPrimary,
-            fontWeight: 700,
-            fontSize: collapsed ? 18 : 15,
-            whiteSpace: "nowrap",
+            justifyContent: collapsed ? "center" : "flex-start",
+            gap: 10,
+            padding: collapsed ? 0 : "0 16px",
             overflow: "hidden",
-            borderBottom: "1px solid #1f1f1f",
           }}
         >
-          <span style={{ fontSize: 16, lineHeight: 1 }}>◉</span>
-          {!collapsed && <span>粉丝团任务助手</span>}
+          <span
+            style={{
+              width: 28,
+              height: 28,
+              borderRadius: 8,
+              background: token.colorPrimary,
+              color: "#fff",
+              display: "grid",
+              placeItems: "center",
+              flexShrink: 0,
+            }}
+          >
+            <MenuIcon>
+              <path d="M12 3l2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.8-5.4 2.8 1-6L3.3 9.4l6-.9z" />
+            </MenuIcon>
+          </span>
+          {!collapsed && (
+            <span style={{ fontSize: 16, fontWeight: 600, color: token.colorText, whiteSpace: "nowrap" }}>
+              粉丝团任务助手
+            </span>
+          )}
         </div>
-        <Menu
-          mode="inline"
-          theme="dark"
-          items={MENU_ITEMS}
-          selectedKeys={[current]}
-          onClick={({ key }) => router.push(key)}
-        />
+        <ConfigProvider theme={siderTheme}>
+          <Menu
+            mode="inline"
+            inlineIndent={16}
+            items={MENU_ITEMS}
+            selectedKeys={[current]}
+            onClick={({ key }) => router.push(key)}
+            style={{ flex: 1, borderInlineEnd: "none", background: "transparent", paddingBlock: 8 }}
+          />
+        </ConfigProvider>
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={collapseLabel}
+          title={collapseLabel}
+          onClick={() => setCollapsed((value) => !value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") setCollapsed((value) => !value);
+          }}
+          style={{
+            height: 48,
+            flexShrink: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: collapsed ? "center" : "flex-start",
+            gap: 10,
+            padding: collapsed ? 0 : "0 24px",
+            borderTop: `1px solid ${borderColor}`,
+            color: token.colorTextSecondary,
+            cursor: "pointer",
+            whiteSpace: "nowrap",
+          }}
+        >
+          <MenuIcon style={{ transform: collapsed ? "rotate(180deg)" : undefined }}>
+            <path d="m11 17-5-5 5-5" />
+            <path d="m18 17-5-5 5-5" />
+          </MenuIcon>
+          {!collapsed && <span>{collapseLabel}</span>}
+        </div>
       </Layout.Sider>
       <Layout>
         <Layout.Header
@@ -128,12 +201,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             alignItems: "center",
             justifyContent: "space-between",
             padding: "0 24px",
-            borderBottom: "1px solid #1f1f1f",
+            borderBottom: `1px solid ${borderColor}`,
           }}
         >
-          <span style={{ fontSize: 15, fontWeight: 600 }}>
-            {PAGE_TITLES[current] ?? "仪表盘"}
-          </span>
+          <span style={{ fontSize: 15, fontWeight: 600 }}>{PAGE_TITLES[current] ?? "仪表盘"}</span>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 12 }}>
             <Tag color="success" style={{ marginInlineEnd: 0 }}>
               ● 服务正常

@@ -19,6 +19,13 @@ a {
   text-decoration: none;
 }
 
+/* 侧边栏内部容器改为纵向弹性布局，菜单才能撑满并把收起按钮压到底部 */
+.ant-layout-sider-children {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
 .mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
 }
