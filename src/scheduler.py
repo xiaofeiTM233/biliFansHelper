@@ -16,6 +16,8 @@ MEDAL_MAX_LEVEL = 120
 _TASK_PROGRESS = re.compile(r"(\d+)\s*/\s*(\d+)")
 # 任务面板仅路由这三类，投喂类不做
 ROUTED_TASKS = ("sendDanmu", "like", "watchLive")
+# 手动全量刷新时逐房间拉取任务面板的间隔，避免短时间大量请求触发风控
+PANEL_FETCH_CD = 0.5
 
 
 class TaskProgress(BaseModel):
@@ -38,6 +40,8 @@ class RoomState(BaseModel):
     # 当日已成功上报过点赞，每天每个房间只执行一次，跨天重置状态表时自动清空
     like_reported: bool = False
     tasks: dict[str, TaskProgress] = Field(default_factory=dict)
+    # 任务面板是否已在当日拉取过；启动时不再逐房间预拉，执行前按需补齐
+    panel_checked: bool = False
     day: str = ""
 
 
@@ -103,6 +107,7 @@ class AccountState:
                     int(matched.group(2)),
                 )
             state.tasks[jump_type] = progress
+        state.panel_checked = True
         state.day = date.today().isoformat()
 
     def pending_rooms(self, settings) -> list[RoomState]:
@@ -122,7 +127,10 @@ class AccountState:
                 continue
             if state.anchor_id in settings.blacklist:
                 continue
-            if not any(not p.done for p in state.tasks.values()):
+            # 未拉取过面板的房间先视为待做，执行前再按需补齐进度
+            if state.panel_checked and not any(
+                not p.done for p in state.tasks.values()
+            ):
                 continue
             result.append(state)
         return result
@@ -182,23 +190,35 @@ class AccountWorker:
         await self._fill_all_tasks()
         pending = self.state.pending_rooms(self.settings)
         logger.info(
-            f"[{self.state.name}] 建表完成：{len(self.state.rooms)} 个牌子，待做 {len(pending)} 个房间"
+            f"[{self.state.name}] 建表完成：{len(self.state.rooms)} 个牌子，待做 {len(pending)} 个房间，"
+            "任务面板将在执行前按需拉取"
         )
 
     async def _fill_all_tasks(self) -> None:
-        # 全量建档与回填：首启与跨天重置后使用
+        # 全量建档：首启与跨天重置后使用，只拉牌子列表与开播状态，不再逐房间预拉任务面板
         async for medal in self.api.get_fans_medals():
             self.state.apply_panel_medal(medal)
         await self._refresh_live_status()
-        for room in list(self.state.rooms.values()):
-            await self._fetch_task_panel(room.room_id, room.anchor_id)
 
-    async def _fetch_task_panel(self, room_id: int, anchor_id: int) -> None:
+    async def _fetch_task_panel(self, room: RoomState) -> bool:
+        # 拉取任务面板并回填进度，失败只记录不抛出，返回是否成功
         try:
-            panel = await self.api.get_activated_medal_info(room_id, anchor_id)
-            self.state.apply_task_panel(room_id, panel)
-        except BiliApiError as e:
-            logger.warning(f"[{self.state.name}] 任务面板查询失败 room={room_id}: {e}")
+            panel = await self.api.get_activated_medal_info(
+                room.room_id, room.anchor_id
+            )
+        except (TimeoutError, BiliApiError, aiohttp.ClientError) as e:
+            logger.warning(
+                f"[{self.state.name}] 任务面板查询失败 room={room.room_id}: {e}"
+            )
+            return False
+        self.state.apply_task_panel(room.room_id, panel)
+        return True
+
+    async def ensure_panel(self, room: RoomState) -> bool:
+        # 启动后不逐房间预拉面板，首次执行前补拉一次；拉取失败则本轮跳过该房间
+        if room.panel_checked:
+            return True
+        return await self._fetch_task_panel(room)
 
     async def _refresh_live_status(self) -> None:
         # 开播状态以批量接口为准，panel 条目里经常没有该字段
@@ -226,8 +246,10 @@ class AccountWorker:
                 for room in by_anchor.get(uid, []):
                     room.live_status = live_status
 
-    async def refresh(self, room_id: int | None = None) -> None:
-        # 刷新即上一轮的复检：panel 更新开播与亲密度，仅对未满或指定房间回填任务面板
+    async def refresh(
+        self, room_id: int | None = None, *, panels: bool = False
+    ) -> None:
+        # 刷新即上一轮的复检：panel 更新开播与亲密度；指定房间或手动全量刷新时才回填任务面板
         self.state.reset_if_new_day()
         if not self.state.rooms:
             await self._fill_all_tasks()
@@ -238,10 +260,13 @@ class AccountWorker:
         if room_id is not None:
             room = self.state.rooms.get(room_id)
             if room:
-                await self._fetch_task_panel(room.room_id, room.anchor_id)
+                await self._fetch_task_panel(room)
             return
-        for room in self.state.pending_rooms(self.settings):
-            await self._fetch_task_panel(room.room_id, room.anchor_id)
+        if panels:
+            # 手动全量刷新时逐房间回填任务面板，请求之间留出间隔避免触发风控
+            for room in list(self.state.rooms.values()):
+                await self._fetch_task_panel(room)
+                await asyncio.sleep(PANEL_FETCH_CD)
 
     async def run_danmaku(self, room_id: int | None = None) -> None:
         # 弹幕任务：未开播的待做房间发满单轮条数，间隔 danmaku_cd，可按房间单独执行
@@ -252,20 +277,24 @@ class AccountWorker:
             for r in self.state.pending_rooms(self.settings)
             if (room_id is None or r.room_id == room_id)
             and r.live_status != 1
-            and not r.tasks.get("sendDanmu", TaskProgress(done=True)).done
+            and (
+                not r.panel_checked
+                or not r.tasks.get("sendDanmu", TaskProgress(done=True)).done
+            )
         ]
         if not targets:
             return
         logger.info(f"[{self.state.name}] 弹幕任务开始：{len(targets)} 个房间")
         for room in targets:
+            if not await self.ensure_panel(room):
+                continue
             progress = room.tasks.get("sendDanmu")
-            # 面板缺失时按单轮条数发送
-            remain = (
-                progress.limit - progress.got
-                if progress
-                else self.settings.danmaku_count
-            )
-            for _ in range(min(self.settings.danmaku_count, max(remain, 0))):
+            if progress is None or progress.done:
+                continue
+            sent = 0
+            for _ in range(
+                min(self.settings.danmaku_count, max(progress.limit - progress.got, 0))
+            ):
                 try:
                     await self.api.send_danmaku(
                         room.room_id, random.choice(DANMAKU_POOL)
@@ -275,7 +304,12 @@ class AccountWorker:
                         f"[{self.state.name}] 弹幕发送失败 room={room.room_id}: {e}"
                     )
                     break
+                sent += 1
                 await asyncio.sleep(self.settings.danmaku_cd)
+            # 发送后本地累加进度，下一轮弹幕时刻按剩余条数补发，避免重复发送
+            progress.got = min(progress.limit, progress.got + sent)
+            if progress.got >= progress.limit:
+                progress.done = True
 
     def start_like(self, room_id: int | None = None) -> None:
         # 点赞后台任务：开播中的待做房间每天上报一次，按房间跟踪；like_cd=-1 表示关闭
@@ -288,9 +322,8 @@ class AccountWorker:
             progress = room.tasks.get("like")
             if (
                 room.live_status != 1
-                or progress is None
-                or progress.done
                 or room.like_reported
+                or (room.panel_checked and (progress is None or progress.done))
             ):
                 continue
             existed = self.like_tasks.get(room.room_id)
@@ -304,6 +337,12 @@ class AccountWorker:
             )
 
     async def _like_room(self, room: RoomState) -> None:
+        # 执行前补拉面板，已下播或已完成的房间直接退出
+        if not await self.ensure_panel(room):
+            return
+        progress = room.tasks.get("like")
+        if room.live_status != 1 or progress is None or progress.done:
+            return
         for _ in range(LIKE_TOTAL):
             try:
                 await self.api.like_interact_v3(room.room_id, room.anchor_id, self.uid)
@@ -312,6 +351,10 @@ class AccountWorker:
                 return
             await asyncio.sleep(self.settings.like_cd)
         room.like_reported = True
+        # 点赞完成后复检面板，失败则按已完成记录，避免同日重复上报
+        if not await self._fetch_task_panel(room):
+            progress.done = True
+            progress.got = progress.limit
 
     def ensure_watch(self, room_id: int | None = None) -> None:
         # 开播中的待做房间补建心跳会话；已建或已完成跳过，可按房间单独执行
@@ -321,7 +364,9 @@ class AccountWorker:
             if room_id is not None and room.room_id != room_id:
                 continue
             progress = room.tasks.get("watchLive")
-            if room.live_status != 1 or progress is None or progress.done:
+            if room.live_status != 1 or (
+                room.panel_checked and (progress is None or progress.done)
+            ):
                 continue
             existed = self.watch_tasks.get(room.room_id)
             if existed and not existed.done():
@@ -339,6 +384,12 @@ class AccountWorker:
 
     async def _watch_loop(self, room: RoomState) -> None:
         # 会话内每 60s 一包；下播、完成、风控码即终止
+        # 建会话前补拉面板，已完成的房间不再建立心跳
+        if not await self.ensure_panel(room):
+            return
+        progress = room.tasks.get("watchLive")
+        if progress is None or progress.done:
+            return
         try:
             detail = await self.api.get_info_by_room(room.room_id)
         except BiliApiError as e:
@@ -371,6 +422,8 @@ class AccountWorker:
             state = self.state.rooms.get(room.room_id)
             if state is None or state.live_status != 1:
                 break
+            # 每轮心跳后复检面板进度，完成即退出
+            await self._fetch_task_panel(state)
             progress = state.tasks.get("watchLive")
             if progress is not None and progress.done:
                 break
@@ -500,7 +553,7 @@ class Scheduler:
                     logger.info(f"[{worker.state.name}] 账号已停用，忽略手动刷新")
                     continue
                 try:
-                    await worker.refresh(room_id=room_id)
+                    await worker.refresh(room_id=room_id, panels=True)
                 except BiliApiError as e:
                     logger.error(f"[{worker.state.name}] 手动刷新失败: {e}")
             scope = f"{account or '全部账号'}/{room_id or '全部房间'}"
