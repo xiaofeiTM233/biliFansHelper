@@ -482,6 +482,31 @@ class Scheduler:
         finally:
             self._rounding = False
 
+    async def refresh_now(
+        self,
+        account: str | None = None,
+        room_id: int | None = None,
+    ) -> None:
+        # 手动刷新：按账号/房间过滤，只更新开播状态、亲密度与任务面板，不执行任务
+        self._rounding = True
+        try:
+            for worker in self.workers:
+                if account is not None and worker.state.name != account:
+                    continue
+                if room_id is not None and room_id not in worker.state.rooms:
+                    continue
+                if not worker.enabled:
+                    logger.info(f"[{worker.state.name}] 账号已停用，忽略手动刷新")
+                    continue
+                try:
+                    await worker.refresh(room_id=room_id)
+                except BiliApiError as e:
+                    logger.error(f"[{worker.state.name}] 手动刷新失败: {e}")
+            scope = f"{account or '全部账号'}/{room_id or '全部房间'}"
+            logger.info(f"手动刷新完成：{scope}")
+        finally:
+            self._rounding = False
+
     async def run_forever(self) -> None:
         while True:
             await asyncio.sleep(self.settings.interval)

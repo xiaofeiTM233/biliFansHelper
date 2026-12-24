@@ -100,6 +100,11 @@ class TaskRunRequest(BaseModel):
     room_id: int | None = None
 
 
+class RoomRefreshRequest(BaseModel):
+    account: str | None = None
+    room_id: int | None = None
+
+
 scheduler = Scheduler(load_settings())
 
 
@@ -182,6 +187,14 @@ async def run_tasks(payload: TaskRunRequest | None = None) -> dict:
     req = payload or TaskRunRequest()
     asyncio.create_task(scheduler.run_tasks_now(req.task, req.account, req.room_id))
     return {"started": True}
+
+
+@app.post("/api/rooms/refresh")
+async def refresh_rooms(payload: RoomRefreshRequest | None = None) -> dict:
+    # 手动刷新任务状态：等待刷新完成再返回，前端随即拉取最新数据
+    req = payload or RoomRefreshRequest()
+    await scheduler.refresh_now(req.account, req.room_id)
+    return {"refreshed": True}
 
 
 @app.get("/api/settings")
