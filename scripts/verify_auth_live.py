@@ -266,6 +266,39 @@ async def heartbeat_once() -> None:
             print(f"心跳包 ERR: {type(e).__name__}: {e}")
 
 
+async def buvid_probe() -> None:
+    # 探测服务端 buvid 下发接口：App 正常流程为 POST /x/polymer/buvid/get 取 data.buvid
+    ak, _ = load_access_key()
+    async with aiohttp.ClientSession() as session:
+        api = BiliApi(ak, session)
+        url = "https://app.bilibili.com/x/polymer/buvid/get"
+        variants = {
+            "仅公共参数": {},
+            "加最小设备指纹": {
+                "androidId": "0",
+                "brand": "Xiaomi",
+                "channel": "xiaomi",
+                "model": "Mi 10 Pro",
+                "osver": "12",
+                "first": "0",
+                "firstStart": "0",
+            },
+        }
+        for name, extra in variants.items():
+            form = api._signed(extra)
+            async with session.post(
+                url,
+                data=form,
+                headers={
+                    **APP_HEADERS,
+                    "Buvid": api.buvid,
+                },
+            ) as resp:
+                body = await resp.text()
+            print(f"{name:14s} -> HTTP {resp.status} {body[:220]}")
+            await asyncio.sleep(1)
+
+
 async def like_once() -> None:
     # 对开播中的牌子房间用真实实现调用一次点赞，验证 Buvid 头与 APP 签名被服务端接受
     ak, _ = load_access_key()
@@ -310,6 +343,8 @@ if __name__ == "__main__":
             asyncio.run(heartbeat_once())
         elif "--like-once" in sys.argv:
             asyncio.run(like_once())
+        elif "--buvid-probe" in sys.argv:
+            asyncio.run(buvid_probe())
         else:
             asyncio.run(debug_room_raw() if "--debug-room" in sys.argv else main())
     except (BiliApiError, aiohttp.ClientError, OSError, KeyError, ValueError):
