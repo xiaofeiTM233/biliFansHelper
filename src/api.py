@@ -101,10 +101,11 @@ class HeartbeatSession:
         now = int(time.time())
         delta = now - self.last_beat_ts if self.last_beat_ts else 0
         self.watch_time = min(delta, self.heartbeat_interval)
-        self.accumulated += self.watch_time
         self.seq_id += 1
-        # timestamp 链式推进：入口返回值 + 会话累计上报时长
+        # timestamp 是上一包确认过的时间边界，不含本包时长；App 在发包后才把 watch_time 累进基准，
+        # 否则 timestamp+watch_time 整段落在未来，服务端返 1012002 time check failed
         self.timestamp = self.entry_timestamp + self.accumulated
+        self.accumulated += self.watch_time
         self.last_beat_ts = now
 
 
@@ -389,7 +390,7 @@ class BiliApi:
         form = self._signed(form)
         payload = await self._request("POST", url, data=form)
         data = payload.get("data") or {}
-        # App 以每包响应的 timestamp 重新锚定，下一包 timestamp = 服务端时间 + watch_time，避免客户端时钟漂移
+        # 响应 timestamp 重新锚定下一包的时间基准，与 App 发包后 this.i = timestamp + watch_time 的语义一致
         if data.get("timestamp"):
             session.entry_timestamp = int(data["timestamp"])
             session.accumulated = 0

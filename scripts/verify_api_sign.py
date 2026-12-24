@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 import json
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -146,6 +147,19 @@ assert form["seq_id"] == "1" and form["secret_key"] == "k", (
 # 响应 timestamp 重新锚定下一包的时间基准
 assert session.entry_timestamp == 5000 and session.accumulated == 0, (
     "心跳响应应重新锚定 timestamp"
+)
+# 回归：timestamp 必须是上一包确认过的时间边界，不含本包 watch_time，否则 60s 一包时整段落在未来返 1012002
+session.entry_timestamp = 1000
+session.heartbeat_interval = 60
+session.last_beat_ts = int(time.time()) - 60
+session.next_beat()
+assert session.watch_time == 60 and session.timestamp == 1000, (
+    "第一包 timestamp 应等于入口时间基准而非加上本包时长"
+)
+assert session.accumulated == 60, "发包后基准才累进本包时长"
+session.next_beat()
+assert session.timestamp == 1060 and session.watch_time == 0, (
+    "第二包 timestamp 应为上一包边界加上一包时长"
 )
 
 print("verify api sign: OK")

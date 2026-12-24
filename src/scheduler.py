@@ -380,8 +380,9 @@ class AccountWorker:
                 break
             except BiliApiError as e:
                 if e.code in (1012001, 1012002, 1012003):
+                    # 101200x 为服务端终止会话的业务码（如 1012002 时间戳校验失败），非风控
                     logger.warning(
-                        f"[{self.state.name}] 心跳风控终止 room={room.room_id}: {e}"
+                        f"[{self.state.name}] 心跳终止 room={room.room_id}: {e}"
                     )
                     break
                 raise

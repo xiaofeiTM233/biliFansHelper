@@ -253,12 +253,21 @@ async def heartbeat_once() -> None:
         print(
             f"入口包 OK: secret_rule={hb.secret_rule} interval={hb.heartbeat_interval}"
         )
-        # 真实等待几秒让 watch_time 有值，不人为拨表以免 timestamp 跑到未来
-        await asyncio.sleep(5)
+        # 按生产节奏等待：默认 5 秒快速验证，--full-interval 时等满一个 interval 复现 60 秒一包的真实时序
+        wait = hb.heartbeat_interval if "--full-interval" in sys.argv else 5
+        print(f"等待 {wait} 秒后发第一包...")
+        await asyncio.sleep(wait)
         try:
             data = await api.mobile_heart_beat(hb)
             print(
-                f"心跳包 OK: seq={hb.seq_id} watch_time={hb.watch_time} 返回={json.dumps(data, ensure_ascii=False)[:200]}"
+                f"心跳包 OK: seq={hb.seq_id} watch_time={hb.watch_time} timestamp={hb.timestamp} "
+                f"返回={json.dumps(data, ensure_ascii=False)[:200]}"
+            )
+            # 第二包验证重新锚定后的链式推进：短等待后 timestamp 应等于上一包响应的 timestamp
+            await asyncio.sleep(5)
+            await api.mobile_heart_beat(hb)
+            print(
+                f"第二包 OK: seq={hb.seq_id} watch_time={hb.watch_time} timestamp={hb.timestamp}"
             )
         except BiliApiError as e:
             print(f"心跳包 FAIL: code={e.code} msg={e.msg}")
