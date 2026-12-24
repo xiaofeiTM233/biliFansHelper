@@ -68,11 +68,10 @@ export function isMaxLevel(room: Room): boolean {
   return room.medal_level >= MEDAL_MAX_LEVEL;
 }
 
-export type RoomStatus = "pending" | "done" | "max" | "skipped";
+export type RoomStatus = "pending" | "done" | "skipped";
 
 // 与后端 pending_rooms 的过滤口径保持一致，用于状态列与筛选
 export function roomStatus(room: Room, settings?: Settings | null): RoomStatus {
-  if (isMaxLevel(room)) return "max";
   if (room.reach_free_limit) return "done";
   if (settings?.min_intimacy_threshold && room.today_feed >= settings.min_intimacy_threshold) {
     return "skipped";
