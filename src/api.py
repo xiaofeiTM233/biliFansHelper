@@ -173,7 +173,19 @@ class BiliApi:
                     data=data,
                     headers={**APP_HEADERS, "Buvid": self.buvid, **(headers or {})},
                 ) as resp:
-                    payload = await resp.json(content_type=None)
+                    text = await resp.text()
+                try:
+                    payload = json.loads(text)
+                except ValueError:
+                    # 风控拦截或网关异常会返回空体或 HTML，按可重试错误处理，耗尽次数后再抛出
+                    if attempt < tries:
+                        await asyncio.sleep(1)
+                        continue
+                    raise BiliApiError(
+                        resp.status, f"非 JSON 响应: {text[:80]!r}"
+                    ) from None
+                if not isinstance(payload, dict):
+                    raise BiliApiError(resp.status, f"响应格式异常: {text[:80]!r}")
                 if payload.get("code") != 0:
                     raise BiliApiError(payload["code"], payload.get("message", ""))
                 return payload

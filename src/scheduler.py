@@ -429,7 +429,8 @@ class Scheduler:
         for worker in self.workers:
             try:
                 await worker.bootstrap()
-            except BiliApiError as e:
+            except (BiliApiError, TimeoutError, aiohttp.ClientError, ValueError) as e:
+                # 建表失败只记录不中断启动，后续轮询会重新拉取
                 logger.error(f"[{worker.state.name}] 建表失败: {e}")
 
     def check_danmaku_trigger(self, now: datetime) -> bool:
