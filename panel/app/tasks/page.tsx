@@ -247,20 +247,6 @@ function LevelCell({ room }: { room: Room }) {
   );
 }
 
-function LiveCell({ room }: { room: Room }) {
-  const { token } = theme.useToken();
-  const live = room.live_status === 1;
-  return (
-    <Tooltip title={live ? "正在直播" : "当前未开播"}>
-      <Badge
-        status={live ? "processing" : "default"}
-        color={live ? token.colorSuccess : undefined}
-        text={live ? "直播中" : "未开播"}
-      />
-    </Tooltip>
-  );
-}
-
 function FeedCell({ room }: { room: Room }) {
   const { token } = theme.useToken();
   const percent = Math.min(100, (room.today_feed / DAILY_FEED_MAX) * 100);
@@ -292,20 +278,45 @@ function FeedCell({ room }: { room: Room }) {
             {room.today_feed}/{DAILY_FEED_MAX}
           </span>
         </Flex>
-    </Flex>
+      </Flex>
     </Tooltip>
   );
 }
 
+// 开播状态与任务状态合并在一列，点击开播状态可跳转直播间
 function StatusCell({ room, settings }: { room: Room; settings: Settings | null }) {
+  const { token } = theme.useToken();
+  const live = room.live_status === 1;
   const st = roomStatus(room, settings);
-  const tip = st === "done" && room.reach_free_limit ? "已达今日免费亲密度上限" : STATUS_META[st].tip;
+  const tip =
+    st === "done" && room.reach_free_limit ? "已达今日免费亲密度上限" : STATUS_META[st].tip;
   return (
-    <Tooltip title={tip}>
-      <Tag color={STATUS_META[st].color} style={{ marginInlineEnd: 0 }}>
-        {STATUS_META[st].label}
-      </Tag>
-    </Tooltip>
+    <Flex align="center" gap={8}>
+      <Tooltip title={`${live ? "正在直播" : "当前未开播"}，点击在新标签页打开直播间`}>
+        <Typography.Link
+          href={`https://live.bilibili.com/${room.room_id}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 8,
+            color: live ? token.colorSuccess : token.colorTextSecondary,
+          }}
+        >
+          <Badge
+            status={live ? "processing" : "default"}
+            color={live ? token.colorSuccess : undefined}
+          />
+          {live ? "直播中" : "未开播"}
+        </Typography.Link>
+      </Tooltip>
+      <Tooltip title={tip}>
+        <Tag color={STATUS_META[st].color} style={{ marginInlineEnd: 0 }}>
+          {STATUS_META[st].label}
+        </Tag>
+      </Tooltip>
+    </Flex>
   );
 }
 
@@ -314,18 +325,17 @@ function ActionCell({
   settings,
   running,
   onRun,
+  onRefresh,
 }: {
   row: TaskRow;
   settings: Settings | null;
   running: string | null;
   onRun: (row: TaskRow, task: string) => void;
+  onRefresh: (row: TaskRow) => void;
 }) {
-  if (roomStatus(row, settings) !== "pending") {
-    return <Typography.Text type="secondary">—</Typography.Text>;
-  }
   const runnable = runnableTasks(row, settings);
   const noRunnable = runnable.length === 0;
-  const items: MenuProps["items"] = TASK_TYPES.map((type) => {
+  const taskItems: MenuProps["items"] = TASK_TYPES.map((type) => {
     const progress = row.tasks[type];
     const enabled = canRunTask(row, type, settings);
     return {
@@ -336,34 +346,45 @@ function ActionCell({
       disabled: !enabled,
     };
   });
+  const items: MenuProps["items"] = [
+    {
+      key: "all",
+      icon: <Icon name="play" />,
+      label: "全部执行",
+      extra: noRunnable ? "当前没有可执行的任务" : `${runnable.length} 项可执行`,
+      disabled: noRunnable,
+    },
+    { type: "divider" },
+    ...taskItems,
+  ];
   return (
     <Flex align="center" gap={8}>
-      <Dropdown
-        menu={{ items, onClick: ({ key }) => onRun(row, key) }}
-        trigger={["click"]}
-        disabled={noRunnable}
-      >
-        <Tooltip title={noRunnable ? "当前没有可执行的任务" : "选择要单独执行的任务"}>
-          <Button
-            size="small"
-            disabled={noRunnable}
-            icon={<Icon name="down" size={12} />}
-            iconPosition="end"
-          >
-            执行
-          </Button>
-        </Tooltip>
-      </Dropdown>
-      <Tooltip title={noRunnable ? "当前没有可执行任务" : "执行该直播间所有可执行任务"}>
+      <Tooltip title="刷新该直播间的任务状态">
         <Button
           size="small"
-          loading={running === `${row.key}-all`}
-          disabled={noRunnable}
-          onClick={() => onRun(row, "all")}
-        >
-          全部执行
-        </Button>
+          icon={<Icon name="reload" size={12} />}
+          loading={running === `${row.key}-refresh`}
+          onClick={() => onRefresh(row)}
+        />
       </Tooltip>
+      {roomStatus(row, settings) === "pending" && (
+        <Dropdown
+          menu={{ items, onClick: ({ key }) => onRun(row, key) }}
+          trigger={["click"]}
+          disabled={noRunnable}
+        >
+          <Tooltip title={noRunnable ? "当前没有可执行的任务" : "选择要执行的任务"}>
+            <Button
+              size="small"
+              disabled={noRunnable}
+              icon={<Icon name="down" size={12} />}
+              iconPosition="end"
+            >
+              执行
+            </Button>
+          </Tooltip>
+        </Dropdown>
+      )}
     </Flex>
   );
 }
@@ -435,6 +456,24 @@ export default function TasksPage() {
       `${row.nick} 的${RUN_LABELS[task] ?? "待做任务"}`
     );
 
+  // 单行刷新只更新该房间的开播状态、亲密度与任务面板，不触发任务执行
+  const refreshRow = async (row: TaskRow) => {
+    const key = `${row.key}-refresh`;
+    setRunning(key);
+    try {
+      await api("/api/rooms/refresh", {
+        method: "POST",
+        body: JSON.stringify({ account: row.account, room_id: row.room_id }),
+      });
+      message.success(`已刷新「${row.nick}」的任务状态`);
+      await load();
+    } catch (e) {
+      message.error(`刷新失败：${e}`);
+    } finally {
+      setRunning(null);
+    }
+  };
+
   const scopedRows = useMemo<TaskRow[]>(() => {
     return medals
       .filter((item) => activeAccount === ALL_ACCOUNTS || item.account === activeAccount)
@@ -483,7 +522,7 @@ export default function TasksPage() {
     ...(activeAccount === ALL_ACCOUNTS ? accountColumns : []),
     { title: "主播", key: "anchor", width: 220, render: (_, row) => <AnchorCell room={row} /> },
     { title: "等级", key: "level", width: 88, render: (_, row) => <LevelCell room={row} /> },
-    { title: "开播", key: "live", width: 88, render: (_, row) => <LiveCell room={row} /> },
+    { title: "状态", key: "status", width: 130, render: (_, row) => <StatusCell room={row} settings={settings} /> },
     { title: "今日亲密度", key: "feed", width: 144, render: (_, row) => <FeedCell room={row} /> },
     ...TASK_TYPES.map((type) => ({
       title: (
@@ -496,13 +535,18 @@ export default function TasksPage() {
       width: 96,
       render: (_: unknown, row: TaskRow) => <TaskCell room={row} type={type} settings={settings} />,
     })),
-    { title: "状态", key: "status", width: 84, render: (_, row) => <StatusCell room={row} settings={settings} /> },
     {
       title: "操作",
       key: "action",
-      width: 172,
+      width: 140,
       render: (_, row) => (
-        <ActionCell row={row} settings={settings} running={running} onRun={runRowTask} />
+        <ActionCell
+          row={row}
+          settings={settings}
+          running={running}
+          onRun={runRowTask}
+          onRefresh={refreshRow}
+        />
       ),
     },
   ];
@@ -576,7 +620,7 @@ export default function TasksPage() {
           最近刷新 {syncedAt || "--"}
         </Typography.Text>
         <Flex align="center" gap={8} wrap="wrap">
-          <Tooltip title="重新拉取直播间与任务状态">
+          <Tooltip title="重新拉取页面数据">
             <Button icon={<Icon name="reload" />} loading={running === "refresh"} onClick={refresh}>
               刷新数据
             </Button>
@@ -705,7 +749,7 @@ export default function TasksPage() {
           size="small"
           columns={columns}
           dataSource={rows}
-          scroll={{ x: 1116 }}
+          scroll={{ x: 1040 }}
           rowSelection={{ selectedRowKeys: selectedKeys, onChange: setSelectedKeys, columnWidth: 32 }}
           pagination={{
             defaultPageSize: 10,
