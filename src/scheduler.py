@@ -11,7 +11,7 @@ import aiohttp
 from pydantic import BaseModel, Field, ValidationError
 
 from .api import BiliApi, BiliApiError, HeartbeatSession, HeartbeatSignUnavailable
-from .config import Settings
+from .config import _TASK_MODES, Settings
 from .log import logger
 from .state_cache import load_state, save_state
 
@@ -395,8 +395,7 @@ class AccountWorker:
 
     def ensure_watch(self, room_id: int | None = None) -> None:
         # 开播中的待做房间补建心跳会话；已建或已完成跳过，可按房间单独执行
-        if not self.settings.watchinglive:
-            return
+        # 触发模式门禁在调度器层，手动执行不受模式限制
         for room in self.state.pending_rooms(self.settings):
             if room_id is not None and room.room_id != room_id:
                 continue
@@ -479,14 +478,15 @@ class AccountWorker:
 
 
 class Scheduler:
-    # interval 轮询 + 弹幕时刻双触发，驱动所有账号
+    # interval 轮询驱动，按各任务模式分发：scheduled 命中时刻、auto 每轮、manual 不触发
 
     def __init__(self, settings: Settings):
         self.settings = settings
         self.workers: list[AccountWorker] = []
         self.http_session: aiohttp.ClientSession | None = None
         self._rounding = False
-        self._danmaku_fired: set[str] = set()
+        # 定时任务当日已触发的标记，按任务名分组，跨天自动清理
+        self._fired: dict[str, set[str]] = {}
         self._cache = load_state()
 
     def add_account(
@@ -546,23 +546,28 @@ class Scheduler:
                 # 建表失败只记录不中断启动，后续轮询会重新拉取
                 logger.error(f"[{worker.state.name}] 建表失败: {e}")
 
-    def check_danmaku_trigger(self, now: datetime) -> bool:
-        # 命中当日未触发的弹幕时刻返回 True，跨天自动清理标记
+    def _due_scheduled(self, task: str, now: datetime) -> bool:
+        # 命中当日未触发的时刻返回 True；标记在 _run_round 真正启动后才写入，跳过的 tick 下次仍会命中
         today = now.date().isoformat()
-        self._danmaku_fired = {k for k in self._danmaku_fired if k.startswith(today)}
-        for t in self.settings.danmaku_times:
+        fired = self._fired.setdefault(task, set())
+        self._fired[task] = {k for k in fired if k.startswith(today)}
+        for t in self.settings.task_times(task):
             hour, minute = (int(x) for x in t.split(":"))
             if (
                 now >= datetime.combine(now.date(), dtime(hour, minute))
-                and f"{today} {t}" not in self._danmaku_fired
+                and f"{today} {t}" not in self._fired[task]
             ):
-                self._danmaku_fired.add(f"{today} {t}")
                 return True
         return False
 
-    async def run_round_now(self) -> None:
-        # 手动触发一轮：与 interval 轮同路径，避开防重入标记的并发问题由调用方控制
-        await self._run_round(danmaku=False)
+    def triggered_tasks(self, now: datetime) -> set[str]:
+        # auto 每轮触发；scheduled 命中时刻触发；manual 不触发
+        tasks: set[str] = set()
+        for task in _TASK_MODES:
+            mode = self.settings.task_mode(task)
+            if mode == "auto" or mode == "scheduled" and self._due_scheduled(task, now):
+                tasks.add(task)
+        return tasks
 
     async def run_tasks_now(
         self,
@@ -624,28 +629,33 @@ class Scheduler:
     async def run_forever(self) -> None:
         while True:
             await asyncio.sleep(self.settings.interval)
-            if self.check_danmaku_trigger(datetime.now()):
-                await self._run_round(danmaku=True)
-                continue
-            if not self._rounding:
-                await self._run_round(danmaku=False)
+            tasks = self.triggered_tasks(datetime.now())
+            # 上一轮未结束时跳过本 tick，定时任务的触发标记尚未写入，下次仍会命中
+            if tasks and not self._rounding:
+                await self._run_round(tasks)
 
-    async def _run_round(self, *, danmaku: bool) -> None:
-        # 一轮：刷新（复检）→ 按触发类型路由执行
+    async def _run_round(self, tasks: set[str]) -> None:
+        # 一轮：刷新（复检）→ 按本 tick 触发的任务集合路由执行
         self._rounding = True
         try:
+            today = date.today().isoformat()
+            for task in tasks:
+                if self.settings.task_mode(task) == "scheduled":
+                    for t in self.settings.task_times(task):
+                        self._fired.setdefault(task, set()).add(f"{today} {t}")
             for worker in self.workers:
                 if not worker.enabled:
                     continue
                 try:
                     await worker.refresh()
-                    if danmaku:
+                    if "danmaku" in tasks:
                         await worker.run_danmaku()
-                    else:
+                    if "like" in tasks:
                         worker.start_like()
+                    if "watch" in tasks:
                         worker.ensure_watch()
                 except BiliApiError as e:
                     logger.error(f"[{worker.state.name}] 本轮失败: {e}")
-            logger.info("一轮调度完成" if not danmaku else "弹幕时刻一轮完成")
+            logger.info(f"一轮调度完成：{', '.join(sorted(tasks))}")
         finally:
             self._rounding = False

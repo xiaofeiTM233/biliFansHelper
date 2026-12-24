@@ -2,7 +2,7 @@
 "use client";
 
 import { api } from "@/lib/api";
-import type { Account, Settings } from "@/lib/types";
+import type { Account, Settings, TaskMode } from "@/lib/types";
 import {
   Alert,
   App,
@@ -17,6 +17,7 @@ import {
   InputNumber,
   Popconfirm,
   Row,
+  Select,
   Space,
   Switch,
   Table,
@@ -25,13 +26,22 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import type { ColumnsType } from "antd/es/table";
 
-type FormValues = Omit<Settings, "whitelist" | "blacklist" | "danmaku_times"> & {
-  whitelist_text: string;
-  blacklist_text: string;
-  danmaku_times_text: string;
-};
+type ListField = "whitelist" | "blacklist" | "danmaku_times" | "like_times" | "watch_times";
+
+type FormValues = Omit<Settings, ListField> & Record<`${ListField}_text`, string>;
 
 type OverrideField = { name: keyof Settings; label: string; min: number };
+
+const TASK_MODE_OPTIONS: { value: TaskMode; label: string }[] = [
+  { value: "manual", label: "手动" },
+  { value: "auto", label: "自动" },
+  { value: "scheduled", label: "定时" },
+];
+const TASK_MODE_FIELDS: { task: "danmaku" | "like" | "watch"; label: string }[] = [
+  { task: "danmaku", label: "弹幕" },
+  { task: "like", label: "点赞" },
+  { task: "watch", label: "观看" },
+];
 
 // 与后端 ACCOUNT_OVERRIDE_FIELDS 保持一致，interval 与 danmaku_times 只走全局
 const OVERRIDE_NUMBERS: OverrideField[] = [
@@ -41,9 +51,6 @@ const OVERRIDE_NUMBERS: OverrideField[] = [
   { name: "danmaku_total", label: "弹幕每日上限", min: 0 },
   { name: "min_intimacy_threshold", label: "今日亲密度阈值（0 全做）", min: 0 },
   { name: "watchinglive_cd", label: "观看心跳间隔秒", min: 0 },
-];
-const OVERRIDE_SWITCHES: { name: keyof Settings; label: string }[] = [
-  { name: "watchinglive", label: "观看挂机" },
 ];
 const OVERRIDE_LISTS: { name: keyof Settings; label: string }[] = [
   { name: "whitelist", label: "白名单（主播 uid，逗号分隔）" },
@@ -77,9 +84,6 @@ function buildOverrides(values: OverrideFormValues): Partial<Settings> {
   for (const field of OVERRIDE_NUMBERS) {
     if (values[`${field.name}_own`]) overrides[field.name] = values[field.name];
   }
-  for (const field of OVERRIDE_SWITCHES) {
-    if (values[`${field.name}_own`]) overrides[field.name] = values[field.name];
-  }
   for (const field of OVERRIDE_LISTS) {
     if (values[`${field.name}_own`]) {
       overrides[field.name] = splitIds(String(values[`${field.name}_text`] ?? ""));
@@ -106,19 +110,24 @@ function OverrideNumberItem({ name, label, min }: OverrideField) {
   );
 }
 
-function OverrideSwitchItem({ name, label }: { name: keyof Settings; label: string }) {
-  const own = Form.useWatch(`${name}_own`) as boolean | undefined;
+// 单个任务的触发模式选择；定时模式下展开该任务的触发时刻输入
+function TaskModeItem({ task, label }: { task: "danmaku" | "like" | "watch"; label: string }) {
+  const mode = Form.useWatch(`${task}_mode`) as TaskMode | undefined;
   return (
-    <Form.Item label={label} style={{ marginBottom: 8 }}>
-      <Space>
-        <Form.Item name={`${name}_own`} valuePropName="checked" noStyle>
-          <Checkbox>单独设置</Checkbox>
+    <Col xs={24} md={8}>
+      <Form.Item label={`${label}触发模式`} name={`${task}_mode`} rules={[{ required: true }]}>
+        <Select options={TASK_MODE_OPTIONS} />
+      </Form.Item>
+      {mode === "scheduled" && (
+        <Form.Item
+          name={`${task}_times_text`}
+          label={`${label}触发时刻（HH:MM，逗号分隔）`}
+          rules={[{ required: true, message: "定时模式至少填写一个时刻" }]}
+        >
+          <Input placeholder="04:00, 10:00" />
         </Form.Item>
-        <Form.Item name={name} valuePropName="checked" noStyle>
-          <Switch disabled={!own} />
-        </Form.Item>
-      </Space>
-    </Form.Item>
+      )}
+    </Col>
   );
 }
 
@@ -160,6 +169,8 @@ export default function SettingsPage() {
       whitelist_text: joinList(data.whitelist),
       blacklist_text: joinList(data.blacklist),
       danmaku_times_text: joinList(data.danmaku_times),
+      like_times_text: joinList(data.like_times),
+      watch_times_text: joinList(data.watch_times),
     });
     setSettings(data);
     setAccounts(accountList);
@@ -170,12 +181,21 @@ export default function SettingsPage() {
   }, [load]);
 
   const save = async (values: FormValues) => {
-    const { whitelist_text, blacklist_text, danmaku_times_text, ...rest } = values;
+    const {
+      whitelist_text,
+      blacklist_text,
+      danmaku_times_text,
+      like_times_text,
+      watch_times_text,
+      ...rest
+    } = values;
     const payload: Settings = {
       ...rest,
       whitelist: splitIds(whitelist_text ?? ""),
       blacklist: splitIds(blacklist_text ?? ""),
       danmaku_times: splitTimes(danmaku_times_text ?? ""),
+      like_times: splitTimes(like_times_text ?? ""),
+      watch_times: splitTimes(watch_times_text ?? ""),
     };
     try {
       const saved = await api<Settings>("/api/settings", {
@@ -286,10 +306,6 @@ export default function SettingsPage() {
     for (const field of OVERRIDE_NUMBERS) {
       values[`${field.name}_own`] = field.name in overrides;
       values[field.name] = Number(overrides[field.name] ?? settings[field.name]);
-    }
-    for (const field of OVERRIDE_SWITCHES) {
-      values[`${field.name}_own`] = field.name in overrides;
-      values[field.name] = Boolean(overrides[field.name] ?? settings[field.name]);
     }
     for (const field of OVERRIDE_LISTS) {
       values[`${field.name}_own`] = field.name in overrides;
@@ -455,11 +471,6 @@ export default function SettingsPage() {
               </Form.Item>
             </Col>
             <Col xs={24} md={6}>
-              <Form.Item name="watchinglive" label="观看挂机" valuePropName="checked">
-                <Switch />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={6}>
               <Form.Item name="watchinglive_cd" label="观看心跳间隔秒" rules={[{ required: true }]}>
                 <InputNumber min={0} style={{ width: "100%" }} />
               </Form.Item>
@@ -479,9 +490,11 @@ export default function SettingsPage() {
               </Form.Item>
             </Col>
           </Row>
-          <Form.Item name="danmaku_times_text" label="弹幕触发时刻（HH:MM，逗号分隔）">
-            <Input placeholder="04:00,10:00,18:00" />
-          </Form.Item>
+          <Row gutter={24}>
+            {TASK_MODE_FIELDS.map((field) => (
+              <TaskModeItem key={field.task} {...field} />
+            ))}
+          </Row>
           <Form.Item
             name="whitelist_text"
             label="白名单（主播 uid，逗号分隔，非空时只做名单内）"
@@ -585,7 +598,6 @@ export default function SettingsPage() {
               <OverrideNumberItem key={field.name} {...field} />
             ))}
           </Row>
-          <OverrideSwitchItem {...OVERRIDE_SWITCHES[0]} />
           {OVERRIDE_LISTS.map((field) => (
             <OverrideListItem key={field.name} {...field} />
           ))}

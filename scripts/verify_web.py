@@ -52,6 +52,32 @@ def main_fn() -> None:
         client.put("/api/settings", json={"like_cd": 2})
         assert client.put("/api/settings", json={"nope": 1}).status_code == 400
 
+        # 三任务模式与定时时刻：默认手动，模式枚举与时刻格式受校验
+        for task in ("danmaku", "like", "watch"):
+            assert settings[f"{task}_mode"] == "manual", f"{task} 默认应为手动"
+            assert f"{task}_times" in settings
+        updated = client.put(
+            "/api/settings",
+            json={
+                "like_mode": "auto",
+                "watch_mode": "scheduled",
+                "watch_times": ["09:30"],
+            },
+        ).json()
+        assert updated["like_mode"] == "auto" and updated["watch_times"] == ["09:30"]
+        assert (
+            client.put("/api/settings", json={"like_mode": "sometimes"}).status_code
+            == 422
+        )
+        assert (
+            client.put("/api/settings", json={"like_times": ["25:00"]}).status_code
+            == 422
+        )
+        client.put(
+            "/api/settings",
+            json={"like_mode": "manual", "watch_mode": "manual", "watch_times": []},
+        )
+
         # 手动触发一轮与按任务类型/账号/房间单独执行
         assert client.post("/api/tasks/run").json() == {"started": True}
         assert client.post("/api/tasks/run", json={"task": "danmaku"}).json() == {

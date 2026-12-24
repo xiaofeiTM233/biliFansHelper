@@ -88,20 +88,31 @@ async def main() -> None:
     assert rooms_sent == {100}, f"弹幕应只发未开播房间，实际 {rooms_sent}"
     assert len(stub.danmaku_sent) == 2
 
-    # 跨天重置后 refresh 走全量回填
+    # 跨天重置后 refresh 走全量回填；面板改为执行前按需拉取，建表时不应预拉
     worker.state.reset_if_new_day()
     worker.state.rooms.clear()
     await worker.refresh()
     assert set(worker.state.rooms) == {100, 200}
+    assert all(not r.panel_checked for r in worker.state.rooms.values()), (
+        "建表不应预拉任务面板"
+    )
+    assert await worker.ensure_panel(worker.state.rooms[100]) is True
     assert "sendDanmu" in worker.state.rooms[100].tasks
 
-    # 弹幕时刻触发：命中当日时刻只触发一次，未到时刻不触发
+    # 模式分发：manual 不触发，auto 每轮触发，scheduled 命中当日时刻只触发一次且未到时刻不触发
     scheduler = Scheduler(settings)
     now = datetime.combine(datetime.now().date(), dtime(4, 0))
-    assert scheduler.check_danmaku_trigger(now) is True
-    assert scheduler.check_danmaku_trigger(now) is False
+    assert scheduler.triggered_tasks(now) == set(), "默认全手动不应触发任何任务"
+    scheduler.settings.like_mode = "auto"
+    scheduler.settings.danmaku_mode = "scheduled"
+    scheduler.settings.watch_mode = "manual"
+    assert scheduler.triggered_tasks(now) == {"like", "danmaku"}
+    await scheduler._run_round({"danmaku"})
+    assert scheduler.triggered_tasks(now) == {"like"}, "定时任务当日命中后不应重复触发"
     early = datetime.combine(datetime.now().date(), dtime(3, 59))
-    assert scheduler.check_danmaku_trigger(early) is False
+    scheduler._fired.clear()
+    scheduler.settings.like_mode = "manual"
+    assert scheduler.triggered_tasks(early) == set(), "未到时刻不应触发"
 
     # 单房间过滤：弹幕只给指定房间，点赞按房间后台执行
     stub.danmaku_sent.clear()

@@ -36,17 +36,23 @@ export type AccountStatus = {
   pending_watch: number;
 };
 
+export type TaskMode = "manual" | "auto" | "scheduled";
+
 export type Settings = {
+  danmaku_mode: TaskMode;
+  like_mode: TaskMode;
+  watch_mode: TaskMode;
+  danmaku_times: string[];
+  like_times: string[];
+  watch_times: string[];
   like_cd: number;
   danmaku_cd: number;
   danmaku_count: number;
   danmaku_total: number;
-  watchinglive: boolean;
   watchinglive_cd: number;
   min_intimacy_threshold: number;
   whitelist: number[];
   blacklist: number[];
-  danmaku_times: string[];
   interval: number;
 };
 

@@ -128,7 +128,8 @@ function canRunTask(room: Room, type: string, settings: Settings | null): boolea
     return room.live_status === 1 && settings?.like_cd !== -1;
   }
   if (type === "watchLive") {
-    return room.live_status === 1 && (settings?.watchinglive ?? true);
+    // 触发模式只约束自动调度，手动执行不受限制
+    return room.live_status === 1;
   }
   return false;
 }
@@ -148,7 +149,7 @@ function taskHint(room: Room, type: string, settings: Settings | null): string {
     return (settings?.danmaku_count ?? 1) === 0 ? "弹幕已关闭" : "直播中暂停";
   }
   if (type === "like") return settings?.like_cd === -1 ? "点赞已关闭" : "待开播";
-  return settings?.watchinglive === false ? "观看已关闭" : "待开播";
+  return "待开播";
 }
 
 function TaskCell({ room, type, settings }: { room: Room; type: string; settings: Settings | null }) {
