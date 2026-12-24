@@ -9,7 +9,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.api import (
-    LIKE_HEADERS,
     BiliApi,
     HeartbeatSession,
     HeartbeatSignUnavailable,
@@ -81,21 +80,27 @@ async def fake_request(
 BiliApi._request = fake_request
 api = BiliApi("ak-demo", None)
 asyncio.run(api.like_interact_v3(100, 2002, 42))
-method, url, query, form, headers = captured[-1]
+method, url, query, form, _ = captured[-1]
 assert method == "POST" and url.endswith("/like/likeReportV3"), "点赞接口地址不符"
-# 点赞按实测可用的 curl：参数放查询串且只带 access_key 不签名，请求头为 PC 客户端 UA 与 x-bili-mid
-assert query == {
-    "access_key": "ak-demo",
-    "click_time": 300,
-    "room_id": 100,
-    "anchor_id": 2002,
-    "uid": 42,
-}, "点赞查询串与 curl 不一致"
-assert not form, "点赞不应带表单"
-assert (
-    headers["x-bili-mid"] == "42"
-    and headers["User-Agent"] == LIKE_HEADERS["User-Agent"]
-), "点赞请求头与 curl 不一致"
+# 点赞按 App 形态：签名后的业务与公共参数放表单体，查询串为空
+assert not query, "点赞参数应放表单体而非查询串"
+assert {
+    "click_time",
+    "room_id",
+    "anchor_id",
+    "uid",
+    "access_key",
+    "appkey",
+    "sign",
+    "device",
+} <= set(form), "点赞表单应含业务字段、登录凭证、APP sign 与公共参数"
+signed_fields = {k: v for k, v in form.items() if k != "sign"}
+assert form["sign"] == app_sign(signed_fields)["sign"], (
+    "点赞 APP sign 应覆盖全部表单字段"
+)
+# 设备标识按账号派生且格式与 App 一致
+assert len(api.buvid) == 37 and api.buvid.startswith("XU"), "buvid 应为 XU 前缀的 37 位"
+assert api.buvid == BiliApi("ak-demo", None).buvid, "同一账号的 buvid 应稳定"
 
 session = HeartbeatSession(100, 2002, 6, 283)
 asyncio.run(api.mobile_entry(session))

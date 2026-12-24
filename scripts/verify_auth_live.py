@@ -267,7 +267,7 @@ async def heartbeat_once() -> None:
 
 
 async def like_once() -> None:
-    # 按 App 定义（POST 表单 + Ktor 公共参数进 body 与 URL）调用一次点赞，验证能否替代现有 web 风格
+    # 对开播中的牌子房间用真实实现调用一次点赞，验证 Buvid 头与 APP 签名被服务端接受
     ak, _ = load_access_key()
     async with aiohttp.ClientSession() as session:
         api = BiliApi(ak, session)
@@ -292,27 +292,14 @@ async def like_once() -> None:
             return
         room_id = int(live["room_info"]["room_id"])
         anchor_id = int(live["medal"]["target_id"])
-        print(f"点赞测试房间: room={room_id} anchor={anchor_id}")
-        signed = api._signed(
-            {
-                "room_id": room_id,
-                "anchor_id": anchor_id,
-                "uid": api.uid,
-                "click_time": 300,
-            }
+        print(
+            f"点赞测试房间: room={room_id} anchor={anchor_id} buvid={api.buvid[:6]}..."
         )
-        url = f"{LIVE_API}/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3"
-        async with session.post(
-            url, params=signed, data=signed, headers=APP_HEADERS
-        ) as resp:
-            body = await resp.text()
-        print(f"App 风格 -> HTTP {resp.status} {body[:160]}")
-        # 对照：当前实现的 web 风格
         try:
             await api.like_interact_v3(room_id, anchor_id, api.uid)
-            print("web 风格(当前实现) -> code 0")
+            print("点赞 OK: code 0")
         except BiliApiError as e:
-            print(f"web 风格(当前实现) -> code={e.code} msg={e.msg}")
+            print(f"点赞 FAIL: code={e.code} msg={e.msg}")
 
 
 if __name__ == "__main__":

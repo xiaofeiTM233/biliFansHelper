@@ -353,6 +353,7 @@ class AccountWorker:
             info.get("parent_area_id", 6),
             info.get("area_id", 283),
             info.get("up_session", ""),
+            buvid=self.api.buvid,
         )
         try:
             await self.api.mobile_entry(session)

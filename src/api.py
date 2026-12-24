@@ -36,11 +36,6 @@ LIVE_TRACE_API = "https://live-trace.bilibili.com"
 APP_API = "https://app.bilibili.com"
 VC_API = "https://api.vc.bilibili.com"
 
-# 点赞沿用实测可用的 PC 客户端请求头
-LIKE_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) bilibili_pc/1.17.6 Chrome/108.0.5359.215 Electron/22.3.27 Safari/537.36 build/1001017008",
-}
-
 
 class BiliApiError(Exception):
     def __init__(self, code: int, msg: str):
@@ -76,15 +71,16 @@ class HeartbeatSession:
         parent_id: int,
         area_id: int,
         up_session: str = "",
+        buvid: str = "",
     ):
         self.room_id = room_id
         self.anchor_id = anchor_id
         self.parent_id = parent_id
         self.area_id = area_id
         self.up_session = up_session
-        # 标识格式对齐 App：uuid 为标准 UUID 串，buvid 为 XU 前缀加 35 位大写十六进制
+        # 标识格式对齐 App：uuid 为标准 UUID 串，buvid 为 XU 前缀加 35 位大写十六进制；未指定时随机生成
         self.uuid = str(uuid.uuid4())
-        self.buvid = "XU" + "".join(random.choices("0123456789ABCDEF", k=35))
+        self.buvid = buvid or "XU" + "".join(random.choices("0123456789ABCDEF", k=35))
         self.gu_id = random_string(43)
         self.visit_id = random_string(32)
         self.click_id = random_string(43)
@@ -153,6 +149,8 @@ class BiliApi:
         self.access_key = access_key
         self.session = session
         self.uid = uid
+        # 设备标识按账号派生保持稳定，与 App 的 BiliConfig.getBuvid 同为设备级常量；互动类接口缺 Buvid 头会返 -352
+        self.buvid = "XU" + hashlib.sha1(access_key.encode()).hexdigest()[:35].upper()
 
     async def _request(
         self,
@@ -172,7 +170,7 @@ class BiliApi:
                     url,
                     params=params,
                     data=data,
-                    headers={**APP_HEADERS, **(headers or {})},
+                    headers={**APP_HEADERS, "Buvid": self.buvid, **(headers or {})},
                 ) as resp:
                     payload = await resp.json(content_type=None)
                 if payload.get("code") != 0:
@@ -226,18 +224,12 @@ class BiliApi:
         return json.loads(payload["data"]["mode_info"]["extra"])["content"]
 
     async def like_interact_v3(self, room_id: int, anchor_id: int, uid: int) -> None:
-        # 点赞不用 App 的 POST 表单签名形式（实测被风控返 -352），沿用 web 风格：参数放查询串、仅 access_key 不签名，
-        # 请求头为 PC 客户端 UA 与 x-bili-mid；-352 为鉴权通过后的风控拦截，由账号风控等级决定而非凭证错误
+        # App 形态：签名后的业务与公共参数放 POST 表单体，设备标识走 Buvid 头；缺 Buvid 头服务端返 -352 鉴权无效
         url = f"{LIVE_API}/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3"
-        params = {
-            "access_key": self.access_key,
-            "click_time": 300,
-            "room_id": room_id,
-            "anchor_id": anchor_id,
-            "uid": uid,
-        }
-        headers = {**LIKE_HEADERS, "x-bili-mid": str(uid)}
-        await self._request("POST", url, params=params, headers=headers)
+        form = self._signed(
+            {"click_time": 300, "room_id": room_id, "anchor_id": anchor_id, "uid": uid}
+        )
+        await self._request("POST", url, data=form)
 
     async def wear_medal(self, medal_id: int) -> None:
         url = f"{LIVE_API}/xlive/app-ucenter/v1/fansMedal/wear"
