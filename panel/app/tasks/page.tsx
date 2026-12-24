@@ -394,7 +394,6 @@ export default function TasksPage() {
   const { token } = theme.useToken();
   const [medals, setMedals] = useState<AccountMedals[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [syncedAt, setSyncedAt] = useState("");
   const [error, setError] = useState("");
   const [running, setRunning] = useState<string | null>(null);
   const [activeAccount, setActiveAccount] = useState(ALL_ACCOUNTS);
@@ -411,7 +410,6 @@ export default function TasksPage() {
       ]);
       setMedals(medalsData);
       setSettings(settingsData);
-      setSyncedAt(new Date().toLocaleTimeString("zh-CN", { hour12: false }));
       setError("");
     } catch (e) {
       setError(String(e));
@@ -614,11 +612,7 @@ export default function TasksPage() {
 
   return (
     <Flex vertical gap={16}>
-      <Flex justify="space-between" align="center" wrap="wrap" gap={12}>
-        <Typography.Text type="secondary">
-          以粉丝团任务完成状态为决策依据，按直播间查看今日亲密度与任务进度，可单独或批量执行。
-          最近刷新 {syncedAt || "--"}
-        </Typography.Text>
+      <Flex justify="flex-end" align="center" wrap="wrap" gap={12}>
         <Flex align="center" gap={8} wrap="wrap">
           <Tooltip title="重新拉取页面数据">
             <Button icon={<Icon name="reload" />} loading={running === "refresh"} onClick={refresh}>
