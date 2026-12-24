@@ -140,7 +140,7 @@ function runnableTasks(room: Room, settings: Settings | null): string[] {
 // 任务列只显示进度圈，不可执行的原因放在悬浮提示与下拉菜单里
 function taskHint(room: Room, type: string, settings: Settings | null): string {
   const progress = room.tasks[type];
-  if (!progress) return "未启用";
+  if (!progress) return "面板未拉取，执行前自动获取";
   if (progress.done) return "已完成";
   if (canRunTask(room, type, settings)) return "可执行";
   if (roomStatus(room, settings) !== "pending") return "该直播间已不执行任务";
@@ -437,9 +437,15 @@ export default function TasksPage() {
 
   const refresh = async () => {
     setRunning("refresh");
-    await load();
-    setRunning(null);
-    message.success("数据已刷新");
+    try {
+      await api("/api/rooms/refresh", { method: "POST", body: JSON.stringify({}) });
+      await load();
+      message.success("数据已刷新");
+    } catch (e) {
+      message.error(`刷新失败：${e}`);
+    } finally {
+      setRunning(null);
+    }
   };
 
   const scopedAccount = activeAccount === ALL_ACCOUNTS ? undefined : activeAccount;
@@ -614,7 +620,7 @@ export default function TasksPage() {
     <Flex vertical gap={16}>
       <Flex justify="flex-end" align="center" wrap="wrap" gap={12}>
         <Flex align="center" gap={8} wrap="wrap">
-          <Tooltip title="重新拉取页面数据">
+          <Tooltip title="拉取最新开播状态与任务面板，逐房间请求约需数秒">
             <Button icon={<Icon name="reload" />} loading={running === "refresh"} onClick={refresh}>
               刷新数据
             </Button>
