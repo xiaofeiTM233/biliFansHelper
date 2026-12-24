@@ -1,16 +1,19 @@
 # src/scheduler.py
 import asyncio
+import hashlib
 import random
 import re
+from collections.abc import Callable
 from datetime import date, datetime
 from datetime import time as dtime
 
 import aiohttp
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from .api import BiliApi, BiliApiError, HeartbeatSession, HeartbeatSignUnavailable
 from .config import Settings
 from .log import logger
+from .state_cache import load_state, save_state
 
 MEDAL_MAX_LEVEL = 120
 _TASK_PROGRESS = re.compile(r"(\d+)\s*/\s*(\d+)")
@@ -174,6 +177,10 @@ class AccountWorker:
         self.uid = uid
         self.watch_tasks: dict[int, asyncio.Task] = {}
         self.like_tasks: dict[int, asyncio.Task] = {}
+        # 状态变更回调由调度器注入，用于把状态表落盘
+        self.on_change: Callable[[], None] | None = None
+        # 启动时是否已从本地缓存恢复状态表
+        self.restored = False
 
     def _merged_settings(self) -> Settings:
         return Settings(**{**self.global_settings.model_dump(), **self.overrides})
@@ -182,8 +189,33 @@ class AccountWorker:
         # 全局设置或账号级覆盖变更后重建该账号的有效配置
         self.settings = self._merged_settings()
 
+    def restore_cache(self, entry: dict | None) -> bool:
+        # 同一天的缓存直接恢复状态表与账号信息，启动时跳过登录验证与建表请求
+        if not entry:
+            return False
+        self.uid = int(entry.get("uid") or 0)
+        self.state.name = entry.get("name") or self.state.name
+        for item in entry.get("rooms") or []:
+            try:
+                room = RoomState(**item)
+            except (ValidationError, TypeError):
+                continue
+            self.state.rooms[room.room_id] = room
+        self.restored = bool(self.state.rooms)
+        return self.restored
+
+    def _touch(self) -> None:
+        # 状态表有变更时通知调度器落盘
+        if self.on_change:
+            self.on_change()
+
     async def bootstrap(self) -> None:
-        # 固定流程：登录验证 → panel 建档 → 逐房间任务面板回填
+        # 固定流程：登录验证 → panel 建档 → 任务面板执行前按需拉取；已有当日缓存则跳过全部请求
+        if self.restored:
+            logger.info(
+                f"[{self.state.name}] 已从本地缓存恢复 {len(self.state.rooms)} 个牌子，跳过启动请求"
+            )
+            return
         mine = await self.api.login_verify()
         self.uid = int(mine.get("mid") or self.uid or 0)
         self.state.name = mine.get("name") or self.state.name
@@ -199,6 +231,7 @@ class AccountWorker:
         async for medal in self.api.get_fans_medals():
             self.state.apply_panel_medal(medal)
         await self._refresh_live_status()
+        self._touch()
 
     async def _fetch_task_panel(self, room: RoomState) -> bool:
         # 拉取任务面板并回填进度，失败只记录不抛出，返回是否成功
@@ -212,6 +245,7 @@ class AccountWorker:
             )
             return False
         self.state.apply_task_panel(room.room_id, panel)
+        self._touch()
         return True
 
     async def ensure_panel(self, room: RoomState) -> bool:
@@ -257,6 +291,7 @@ class AccountWorker:
         async for medal in self.api.get_fans_medals():
             self.state.apply_panel_medal(medal)
         await self._refresh_live_status()
+        self._touch()
         if room_id is not None:
             room = self.state.rooms.get(room_id)
             if room:
@@ -310,6 +345,7 @@ class AccountWorker:
             progress.got = min(progress.limit, progress.got + sent)
             if progress.got >= progress.limit:
                 progress.done = True
+            self._touch()
 
     def start_like(self, room_id: int | None = None) -> None:
         # 点赞后台任务：开播中的待做房间每天上报一次，按房间跟踪；like_cd=-1 表示关闭
@@ -355,6 +391,7 @@ class AccountWorker:
         if not await self._fetch_task_panel(room):
             progress.done = True
             progress.got = progress.limit
+            self._touch()
 
     def ensure_watch(self, room_id: int | None = None) -> None:
         # 开播中的待做房间补建心跳会话；已建或已完成跳过，可按房间单独执行
@@ -450,6 +487,7 @@ class Scheduler:
         self.http_session: aiohttp.ClientSession | None = None
         self._rounding = False
         self._danmaku_fired: set[str] = set()
+        self._cache = load_state()
 
     def add_account(
         self,
@@ -470,8 +508,30 @@ class Scheduler:
             overrides=overrides,
             enabled=enabled,
         )
+        worker.restore_cache(self._cache.get(self._cache_key(access_key)))
+        worker.on_change = self.save_state
         self.workers.append(worker)
         return worker
+
+    @staticmethod
+    def _cache_key(access_key: str) -> str:
+        # 缓存以 access_key 的摘要为键，文件中不保存凭证本身
+        return hashlib.sha256(access_key.encode()).hexdigest()[:16]
+
+    def save_state(self) -> None:
+        # 状态表落盘，同一天内重启直接恢复，避免启动时重复请求
+        save_state(
+            {
+                self._cache_key(worker.access_key): {
+                    "uid": worker.uid,
+                    "name": worker.state.name,
+                    "rooms": [
+                        room.model_dump() for room in worker.state.rooms.values()
+                    ],
+                }
+                for worker in self.workers
+            }
+        )
 
     def refresh_settings(self) -> None:
         # 全局配置变更后同步到各账号，账号级覆盖继续生效

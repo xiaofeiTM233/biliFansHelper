@@ -349,6 +349,7 @@ async def remove_account(uid: int) -> dict:
     if worker:
         worker.stop()
         scheduler.workers.remove(worker)
+        scheduler.save_state()
     return {"removed": uid}
 
 
