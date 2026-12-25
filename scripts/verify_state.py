@@ -37,7 +37,8 @@ state.apply_task_panel(100, {
 room = state.rooms[100]
 assert room.tasks["sendDanmu"].got == 0 and room.tasks["sendDanmu"].limit == 10
 assert "sendGift" not in room.tasks, "投喂类不应进入状态表"
-assert state.rooms[100].live_status == 1
+# 开播状态统一由关注页开播列表刷新，panel 条目里的开播字段不再采信
+assert state.rooms[100].live_status == 0, "开播状态不应取 panel 字段"
 
 settings = Settings()
 pending = state.pending_rooms(settings)
