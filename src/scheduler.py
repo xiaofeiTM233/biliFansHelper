@@ -351,11 +351,11 @@ class AccountWorker:
             self._touch()
 
     def start_like(self, room_ids: set[int] | None = None, *, manual: bool = False) -> None:
-        # 点赞后台任务：开播中的待做房间每天上报一次，按房间跟踪；like_cd=-1 表示关闭
+        # 点赞任务：开播中的待做房间每天上报一次；like_cd=-1 表示关闭
         # 开播状态只约束自动调度，手动执行用户点名即上报
         if self.settings.like_cd == -1:
             return
-        started = 0
+        targets = []
         for room in self.state.pending_rooms(self.settings):
             if room_ids is not None and room.room_id not in room_ids:
                 continue
@@ -369,35 +369,56 @@ class AccountWorker:
             existed = self.like_tasks.get(room.room_id)
             if existed and not existed.done():
                 continue
-            self.like_tasks[room.room_id] = asyncio.create_task(
-                self._like_room(room, manual=manual)
-            )
-            started += 1
-        if started:
-            logger.info(
-                f"[{self.state.name}] 点赞任务开始：{started} 个房间各 {LIKE_TOTAL} 次"
-            )
-
-    async def _like_room(self, room: RoomState, *, manual: bool = False) -> None:
-        # 执行前补拉面板，自动调度下已下播或已完成的房间直接退出
-        if not await self.ensure_panel(room):
+            targets.append(room)
+        if not targets:
             return
+        # 多房间由同一个后台任务串行上报，同一房间的去重键仍指向这个任务
+        task = asyncio.create_task(self._like_rooms(targets, manual=manual))
+        for room in targets:
+            self.like_tasks[room.room_id] = task
+
+    async def _like_rooms(self, rooms: list[RoomState], *, manual: bool) -> None:
+        # 房间之间间隔 like_cd 串行发送，同一秒并发多条点赞会被服务端静默丢弃
+        logger.info(f"[{self.state.name}] 点赞任务开始：{len(rooms)} 个房间各 {LIKE_TOTAL} 次")
+        confirmed = 0
+        for index, room in enumerate(rooms):
+            if index:
+                await asyncio.sleep(self.settings.like_cd)
+            if await self._like_room(room, manual=manual):
+                confirmed += 1
+        logger.info(f"[{self.state.name}] 点赞任务结束：{confirmed}/{len(rooms)} 个房间面板确认完成")
+
+    async def _like_room(self, room: RoomState, *, manual: bool = False) -> bool:
+        # 执行前补拉面板，自动调度下已下播或已完成的房间直接退出；返回面板是否确认点赞已计入
+        if not await self.ensure_panel(room):
+            return False
         progress = room.tasks.get("like")
         if (not manual and room.live_status != 1) or progress is None or progress.done:
-            return
-        for _ in range(LIKE_TOTAL):
+            return False
+        for attempt in range(LIKE_TOTAL):
+            if attempt:
+                await asyncio.sleep(self.settings.like_cd)
             try:
                 await self.api.like_interact_v3(room.room_id, room.anchor_id, self.uid)
             except BiliApiError as e:
                 logger.warning(f"[{self.state.name}] 点赞失败 room={room.room_id}: {e}")
-                return
-            await asyncio.sleep(self.settings.like_cd)
-        room.like_reported = True
-        # 点赞完成后复检面板，失败则按已完成记录，避免同日重复上报
+                return False
+        # 以面板复检结果为准：面板不可达时按已完成记录避免同日重复上报，面板仍显示未完成则不记为已上报，留待下一轮重试
         if not await self._fetch_task_panel(room):
+            room.like_reported = True
             progress.done = True
             progress.got = progress.limit
             self._touch()
+            return True
+        progress = room.tasks.get("like")
+        if progress is None or not progress.done:
+            logger.warning(
+                f"[{self.state.name}] 点赞后面板未显示完成 room={room.room_id}，留待下一轮重试"
+            )
+            return False
+        room.like_reported = True
+        self._touch()
+        return True
 
     def ensure_watch(self, room_ids: set[int] | None = None, *, manual: bool = False) -> None:
         # 开播中的待做房间补建心跳会话；已建或已完成跳过，可按指定房间执行

@@ -26,6 +26,8 @@ class StubApi:
         self.login_calls = 0
         self.following_calls = 0
         self.following_live = []
+        self.liked_rooms = set()
+        self.drop_like_rooms = set()
 
     async def login_verify(self):
         self.login_calls += 1
@@ -40,6 +42,7 @@ class StubApi:
             yield medal
 
     async def get_activated_medal_info(self, room_id, target_id):
+        # 面板反映点赞是否已计入，被标记为静默丢弃的房间点赞后仍显示未完成
         return {
             "reach_free_intimacy_limit": False,
             "task_info": [
@@ -48,7 +51,11 @@ class StubApi:
                     "sub_title": "每日上限 0/10",
                     "is_done": False,
                 },
-                {"jump_type": "like", "sub_title": "每日上限 0/10", "is_done": False},
+                {
+                    "jump_type": "like",
+                    "sub_title": "每日上限 0/10",
+                    "is_done": room_id in self.liked_rooms,
+                },
                 {
                     "jump_type": "watchLive",
                     "sub_title": "每日上限 0/10",
@@ -63,6 +70,8 @@ class StubApi:
 
     async def like_interact_v3(self, room_id, anchor_id, uid):
         self.likes.append((room_id, uid))
+        if room_id not in self.drop_like_rooms:
+            self.liked_rooms.add(room_id)
 
 
 async def main() -> None:
@@ -177,6 +186,21 @@ async def main() -> None:
     assert worker.state.rooms[300].live_status == 1, "关注页在播应上调为直播中"
     assert worker.state.rooms[200].live_status == 1, "关注页未命中不应下调 panel 的直播中"
     assert worker.state.rooms[100].live_status == 0, "panel 未开播且关注页未命中应保持未开播"
+
+    # 点赞后面板未显示完成时不记为已上报，下一轮会重试；面板确认后才记为已上报并不再重复
+    stub.drop_like_rooms.add(300)
+    worker.start_like(room_ids={300})
+    await worker.like_tasks[300]
+    assert (300, 42) in stub.likes and not worker.state.rooms[300].like_reported, (
+        "未确认的点赞不应记为已上报"
+    )
+    stub.drop_like_rooms.discard(300)
+    worker.start_like(room_ids={300})
+    await worker.like_tasks[300]
+    assert worker.state.rooms[300].like_reported, "面板确认后应记为已上报"
+    worker.start_like(room_ids={300})
+    await asyncio.sleep(0)
+    assert len([r for r, _ in stub.likes if r == 300]) == 2, "已上报的房间当天不再重复点赞"
 
     # 同日缓存恢复：开播状态不随缓存恢复，bootstrap 跳过登录验证但仍重拉 panel 与关注页
     cached = AccountWorker("验收号", "ak", None, settings)
