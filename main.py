@@ -98,6 +98,8 @@ class TaskRunRequest(BaseModel):
     task: Literal["all", "danmaku", "like", "watch"] = "all"
     account: str | None = None
     room_id: int | None = None
+    # 仅操作列单行执行携带，跳过开播状态路由；顶部按账号触发仍走自动逻辑
+    manual: bool = False
 
 
 class RoomRefreshRequest(BaseModel):
@@ -185,7 +187,9 @@ async def get_status() -> list[dict]:
 async def run_tasks(payload: TaskRunRequest | None = None) -> dict:
     # 手动触发：默认全量一轮，可按任务类型、账号、房间单独执行
     req = payload or TaskRunRequest()
-    asyncio.create_task(scheduler.run_tasks_now(req.task, req.account, req.room_id))
+    asyncio.create_task(
+        scheduler.run_tasks_now(req.task, req.account, req.room_id, manual=req.manual)
+    )
     return {"started": True}
 
 

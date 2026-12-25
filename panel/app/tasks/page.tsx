@@ -63,7 +63,7 @@ const RUN_LABELS: Record<string, string> = {
   watch: "观看任务",
 };
 
-type RunPayload = { task: string; account?: string; room_id?: number };
+type RunPayload = { task: string; account?: string; room_id?: number; manual?: boolean };
 
 type TaskRow = Room & { key: string; account: string };
 
@@ -135,6 +135,11 @@ function autoRouted(room: Room, type: string): boolean {
 
 function runnableTasks(room: Room, settings: Settings | null): string[] {
   return TASK_TYPES.filter((type) => canRunTask(room, type, settings));
+}
+
+// 批量执行走顶部自动路由，只统计自动调度会执行的任务
+function autoRunnableTasks(room: Room, settings: Settings | null): string[] {
+  return runnableTasks(room, settings).filter((type) => autoRouted(room, type));
 }
 
 // 任务列只显示进度圈，不可执行的原因放在悬浮提示与下拉菜单里
@@ -445,9 +450,10 @@ export default function TasksPage() {
   const triggerTask = (task: string) =>
     trigger({ task, account: scopedAccount }, task, `${scopeName}的${RUN_LABELS[task]}`);
 
+  // 操作列单行执行携带 manual，不按开播状态路由；顶部按账号触发不带，仍走自动逻辑
   const runRowTask = (row: TaskRow, task: string) =>
     trigger(
-      { task, account: row.account, room_id: row.room_id },
+      { task, account: row.account, room_id: row.room_id, manual: true },
       `${row.key}-${task}`,
       `${row.nick} 的${RUN_LABELS[task] ?? "待做任务"}`
     );
@@ -585,7 +591,7 @@ export default function TasksPage() {
 
   const runBatch = async () => {
     const targets = scopedRows.filter(
-      (row) => selectedKeys.includes(row.key) && runnableTasks(row, settings).length > 0
+      (row) => selectedKeys.includes(row.key) && autoRunnableTasks(row, settings).length > 0
     );
     if (!targets.length) {
       message.info("所选直播间暂无可执行任务");
@@ -621,13 +627,13 @@ export default function TasksPage() {
             menu={{ items: triggerItems, onClick: ({ key }) => triggerTask(key) }}
             trigger={["click"]}
           >
-            <Tooltip title={`按任务类型对${scopeName}触发执行`}>
+            <Tooltip title={`按任务类型对${scopeName}触发执行，按开播状态自动路由`}>
               <Button icon={<Icon name="down" size={12} />} iconPosition="end">
                 执行
               </Button>
             </Tooltip>
           </Dropdown>
-          <Tooltip title={`对${scopeName}触发一轮完整任务`}>
+          <Tooltip title={`按自动路由对${scopeName}触发一轮完整任务`}>
             <Button
               type="primary"
               icon={<Icon name="play" />}
@@ -721,7 +727,7 @@ export default function TasksPage() {
             }
             action={
               <Flex align="center" gap={8}>
-                <Tooltip title="执行所选直播间的全部可执行任务">
+                <Tooltip title="按自动路由执行所选直播间的任务">
                   <Button size="small" loading={running === "batch"} onClick={runBatch}>
                     批量执行
                   </Button>

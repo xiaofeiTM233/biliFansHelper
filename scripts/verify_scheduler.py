@@ -145,12 +145,19 @@ async def main() -> None:
     await scheduler.run_tasks_now("danmaku", account="验收号", room_id=100)
     assert {room for room, _ in stub.danmaku_sent} == {100}
 
-    # 手动执行不按开播状态路由：直播中房间也发弹幕，未开播房间也点赞
+    # 顶部按账号触发仍走自动路由：直播中房间不发弹幕，未开播房间不点赞
     stub.danmaku_sent.clear()
-    await scheduler.run_tasks_now("danmaku", account="验收号", room_id=200)
-    assert {room for room, _ in stub.danmaku_sent} == {200}, "手动执行应向直播中房间发弹幕"
+    await scheduler.run_tasks_now("danmaku", account="验收号")
+    assert {room for room, _ in stub.danmaku_sent} == {100}, "账号级触发应跳过直播中房间"
+    worker.start_like(room_id=100)
+    assert 100 not in worker.like_tasks, "自动路由不应向未开播房间发起点赞"
+
+    # 操作列单行执行携带 manual：直播中房间也发弹幕，未开播房间也点赞
+    stub.danmaku_sent.clear()
+    await scheduler.run_tasks_now("danmaku", account="验收号", room_id=200, manual=True)
+    assert {room for room, _ in stub.danmaku_sent} == {200}, "单行执行应向直播中房间发弹幕"
     worker.start_like(room_id=100, manual=True)
-    assert 100 in worker.like_tasks, "手动执行应向未开播房间发起点赞"
+    assert 100 in worker.like_tasks, "单行执行应向未开播房间发起点赞"
     await worker.like_tasks[100]
     assert (100, 42) in stub.likes
 

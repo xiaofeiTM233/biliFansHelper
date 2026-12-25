@@ -605,8 +605,11 @@ class Scheduler:
         task: str = "all",
         account: str | None = None,
         room_id: int | None = None,
+        *,
+        manual: bool = False,
     ) -> None:
         # 手动执行：按任务类型/账号/房间过滤，先刷新状态再路由执行
+        # manual 仅由操作列单行执行携带以跳过开播状态路由，顶部按账号触发仍按自动逻辑
         self._rounding = True
         try:
             for worker in self.workers:
@@ -620,11 +623,11 @@ class Scheduler:
                 try:
                     await worker.refresh(room_id=room_id)
                     if task in ("all", "like"):
-                        worker.start_like(room_id=room_id, manual=True)
+                        worker.start_like(room_id=room_id, manual=manual)
                     if task in ("all", "watch"):
-                        worker.ensure_watch(room_id=room_id, manual=True)
+                        worker.ensure_watch(room_id=room_id, manual=manual)
                     if task in ("all", "danmaku"):
-                        await worker.run_danmaku(room_id=room_id, manual=True)
+                        await worker.run_danmaku(room_id=room_id, manual=manual)
                 except BiliApiError as e:
                     logger.error(f"[{worker.state.name}] 手动任务失败: {e}")
             scope = f"{task}/{account or '全部账号'}/{room_id or '全部房间'}"
