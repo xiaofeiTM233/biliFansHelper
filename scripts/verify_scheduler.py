@@ -27,12 +27,6 @@ class StubApi:
         self.login_calls += 1
         return {"mid": 42, "name": "验收号"}
 
-    async def get_room_status_by_uids(self, uids):
-        return {
-            str(uid): {"uid": uid, "live_status": 1 if uid == 2002 else 0}
-            for uid in uids
-        }
-
     async def get_my_following_live(self):
         self.following_calls += 1
         return [{"uid": 2002, "is_living": True}]

@@ -38,7 +38,7 @@ class RoomState(BaseModel):
     intimacy: int = 0
     next_intimacy: int = 0
     reach_free_limit: bool = False
-    # 0 未知 / 1 直播中 / 2 轮播中，与 getInfoByRoom 的 live_status 取值一致
+    # 0 未开播 / 1 直播中，取值来自 App 关注页开播列表
     live_status: int = 0
     # 当日已成功上报过点赞，每天每个房间只执行一次，跨天重置状态表时自动清空
     like_reported: bool = False
@@ -62,7 +62,7 @@ class AccountState:
             self.rooms.clear()
 
     def apply_panel_medal(self, medal: dict) -> None:
-        # panel 条目建档与开播状态更新，字段按实际响应容错提取
+        # panel 条目建档，字段按实际响应容错提取；开播状态不取 panel 字段，统一由关注页开播列表刷新
         room_id = medal.get("room_info", {}).get("room_id", 0)
         anchor = medal.get("anchor_info", {})
         info = medal.get("medal", {})
@@ -77,17 +77,6 @@ class AccountState:
         state.today_feed = info.get("today_feed", state.today_feed)
         state.intimacy = info.get("intimacy", state.intimacy)
         state.next_intimacy = info.get("next_intimacy", state.next_intimacy)
-        # panel 条目可能在 room_info 或 anchor_info 携带开播字段，缺失时由批量接口补齐
-        for source in (medal.get("room_info") or {}, anchor):
-            found = False
-            for key in ("live_status", "liveStatus", "is_alive_room", "is_alive"):
-                if key in source:
-                    # bool 是 int 子类，直接取整即可覆盖 True/False 的情形
-                    state.live_status = int(source[key])
-                    found = True
-                    break
-            if found:
-                break
         state.day = date.today().isoformat()
 
     def apply_task_panel(self, room_id: int, panel: dict) -> None:
@@ -258,52 +247,26 @@ class AccountWorker:
         return await self._fetch_task_panel(room)
 
     async def _refresh_live_status(self) -> None:
-        # 开播状态以批量接口为准，panel 条目里经常没有该字段
-        by_anchor: dict[int, list[RoomState]] = {}
-        for room in self.state.rooms.values():
-            if room.anchor_id:
-                by_anchor.setdefault(room.anchor_id, []).append(room)
-        uids = list(by_anchor)
-        for start in range(0, len(uids), 30):
-            chunk = uids[start : start + 30]
-            try:
-                data = await self.api.get_room_status_by_uids(chunk)
-            except (TimeoutError, BiliApiError, aiohttp.ClientError) as e:
-                logger.warning(f"[{self.state.name}] 开播状态查询失败: {e}")
-                continue
-            items = data.values() if isinstance(data, dict) else data
-            for item in items or []:
-                if not isinstance(item, dict):
-                    continue
-                try:
-                    uid = int(item.get("uid", 0))
-                    live_status = int(item.get("live_status", 0))
-                except (TypeError, ValueError):
-                    continue
-                for room in by_anchor.get(uid, []):
-                    room.live_status = live_status
-        await self._apply_following_live(by_anchor)
-
-    async def _apply_following_live(
-        self, by_anchor: dict[int, list[RoomState]]
-    ) -> None:
-        # App 关注页开播列表只含已关注且在播的主播，作为批量接口的补充，只上调不降级
+        # 开播状态以 App 关注页开播列表为准，命中粉丝牌房间置为直播中，其余置为未开播
+        # 列表只含已关注且在播的主播，未关注的主播一律按未开播处理
+        # 查询失败时保留上一轮取值，避免把在播房间误判为未开播而在直播中发弹幕
         try:
             items = await self.api.get_my_following_live()
         except (TimeoutError, BiliApiError, aiohttp.ClientError) as e:
-            logger.warning(f"[{self.state.name}] 关注开播列表查询失败: {e}")
+            logger.warning(f"[{self.state.name}] 开播状态查询失败: {e}")
             return
-        count = 0
+        living: set[int] = set()
         for item in items or []:
             if not isinstance(item, dict) or not item.get("is_living"):
                 continue
             try:
-                uid = int(item.get("uid", 0))
+                living.add(int(item.get("uid", 0)))
             except (TypeError, ValueError):
                 continue
-            for room in by_anchor.get(uid, []):
-                room.live_status = 1
-                count += 1
+        count = 0
+        for room in self.state.rooms.values():
+            room.live_status = 1 if room.anchor_id in living else 0
+            count += room.live_status
         if count:
             logger.info(f"[{self.state.name}] 关注开播列表命中 {count} 个粉丝牌房间")
 
