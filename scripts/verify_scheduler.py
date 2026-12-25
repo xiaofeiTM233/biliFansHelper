@@ -118,42 +118,51 @@ async def main() -> None:
     scheduler.settings.like_mode = "manual"
     assert scheduler.triggered_tasks(early) == set(), "未到时刻不应触发"
 
-    # 单房间过滤：弹幕只给指定房间，点赞按房间后台执行
+    # 指定房间过滤：弹幕只给指定房间，点赞按房间后台执行
     stub.danmaku_sent.clear()
-    await worker.run_danmaku(room_id=200)
+    await worker.run_danmaku(room_ids={200})
     assert stub.danmaku_sent == []
-    await worker.run_danmaku(room_id=100)
+    await worker.run_danmaku(room_ids={100})
     assert {room for room, _ in stub.danmaku_sent} == {100}
 
-    worker.start_like(room_id=100)
+    worker.start_like(room_ids={100})
     assert not worker.like_tasks
-    worker.start_like(room_id=200)
+    worker.start_like(room_ids={200})
     assert 200 in worker.like_tasks and 100 not in worker.like_tasks
     await worker.like_tasks[200]
     # 单次上报 300 个赞且带上自己的 uid，同一房间当天不再重复
     assert stub.likes == [(200, 42)], stub.likes
-    worker.start_like(room_id=200)
+    worker.start_like(room_ids={200})
     await asyncio.sleep(0)
     assert len(stub.likes) == 1 and worker.state.rooms[200].like_reported is True
 
     # 手动任务入口：按账号与房间单独执行
     scheduler.workers.append(worker)
     stub.danmaku_sent.clear()
-    await scheduler.run_tasks_now("danmaku", account="验收号", room_id=100)
+    await scheduler.run_tasks_now("danmaku", account="验收号", room_ids=[100])
     assert {room for room, _ in stub.danmaku_sent} == {100}
 
     # 顶部按账号触发仍走自动路由：直播中房间不发弹幕，未开播房间不点赞
     stub.danmaku_sent.clear()
     await scheduler.run_tasks_now("danmaku", account="验收号")
     assert {room for room, _ in stub.danmaku_sent} == {100}, "账号级触发应跳过直播中房间"
-    worker.start_like(room_id=100)
+    worker.start_like(room_ids={100})
     assert 100 not in worker.like_tasks, "自动路由不应向未开播房间发起点赞"
+
+    # 勾选多个房间从顶部触发：共用一次刷新，仍按自动路由只给未开播房间发弹幕
+    stub.danmaku_sent.clear()
+    following = stub.following_calls
+    await scheduler.run_tasks_now("danmaku", account="验收号", room_ids=[100, 200])
+    assert stub.following_calls == following + 1, "多房间应共用一次刷新"
+    assert {room for room, _ in stub.danmaku_sent} == {100}, "勾选触发应跳过直播中房间"
 
     # 操作列单行执行携带 manual：直播中房间也发弹幕，未开播房间也点赞
     stub.danmaku_sent.clear()
-    await scheduler.run_tasks_now("danmaku", account="验收号", room_id=200, manual=True)
+    await scheduler.run_tasks_now(
+        "danmaku", account="验收号", room_ids=[200], manual=True
+    )
     assert {room for room, _ in stub.danmaku_sent} == {200}, "单行执行应向直播中房间发弹幕"
-    worker.start_like(room_id=100, manual=True)
+    worker.start_like(room_ids={100}, manual=True)
     assert 100 in worker.like_tasks, "单行执行应向未开播房间发起点赞"
     await worker.like_tasks[100]
     assert (100, 42) in stub.likes

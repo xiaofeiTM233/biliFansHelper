@@ -63,7 +63,7 @@ const RUN_LABELS: Record<string, string> = {
   watch: "观看任务",
 };
 
-type RunPayload = { task: string; account?: string; room_id?: number; manual?: boolean };
+type RunPayload = { task: string; account?: string; room_ids?: number[]; manual?: boolean };
 
 type TaskRow = Room & { key: string; account: string };
 
@@ -135,11 +135,6 @@ function autoRouted(room: Room, type: string): boolean {
 
 function runnableTasks(room: Room, settings: Settings | null): string[] {
   return TASK_TYPES.filter((type) => canRunTask(room, type, settings));
-}
-
-// 批量执行走顶部自动路由，只统计自动调度会执行的任务
-function autoRunnableTasks(room: Room, settings: Settings | null): string[] {
-  return runnableTasks(room, settings).filter((type) => autoRouted(room, type));
 }
 
 // 任务列只显示进度圈，不可执行的原因放在悬浮提示与下拉菜单里
@@ -435,9 +430,10 @@ export default function TasksPage() {
   const refresh = async () => {
     setRunning("refresh");
     try {
-      await api("/api/rooms/refresh", { method: "POST", body: JSON.stringify({}) });
+      const scope = scoped ? { room_ids: selectedRoomIds } : {};
+      await api("/api/rooms/refresh", { method: "POST", body: JSON.stringify(scope) });
       await load();
-      message.success("数据已刷新");
+      message.success(scoped ? `已刷新选中的 ${selectedRoomIds.length} 个直播间` : "数据已刷新");
     } catch (e) {
       message.error(`刷新失败：${e}`);
     } finally {
@@ -445,15 +441,10 @@ export default function TasksPage() {
     }
   };
 
-  const scopedAccount = activeAccount === ALL_ACCOUNTS ? undefined : activeAccount;
-  const scopeName = activeAccount === ALL_ACCOUNTS ? "全部账号" : `「${activeAccount}」`;
-  const triggerTask = (task: string) =>
-    trigger({ task, account: scopedAccount }, task, `${scopeName}的${RUN_LABELS[task]}`);
-
-  // 操作列单行执行携带 manual，不按开播状态路由；顶部按账号触发不带，仍走自动逻辑
+  // 操作列单行执行携带 manual，不按开播状态路由；顶部触发不带，仍走自动逻辑
   const runRowTask = (row: TaskRow, task: string) =>
     trigger(
-      { task, account: row.account, room_id: row.room_id, manual: true },
+      { task, account: row.account, room_ids: [row.room_id], manual: true },
       `${row.key}-${task}`,
       `${row.nick} 的${RUN_LABELS[task] ?? "待做任务"}`
     );
@@ -465,7 +456,7 @@ export default function TasksPage() {
     try {
       await api("/api/rooms/refresh", {
         method: "POST",
-        body: JSON.stringify({ account: row.account, room_id: row.room_id }),
+        body: JSON.stringify({ account: row.account, room_ids: [row.room_id] }),
       });
       message.success(`已刷新「${row.nick}」的任务状态`);
       await load();
@@ -483,6 +474,25 @@ export default function TasksPage() {
         item.rooms.map((room) => ({ ...room, account: item.account, key: `${item.account}-${room.room_id}` }))
       );
   }, [medals, activeAccount]);
+
+  // 勾选行后顶部刷新与执行的作用对象收窄为选中的直播间，未勾选时按当前标签页的账号范围
+  const selectedRoomIds = useMemo(
+    () => scopedRows.filter((row) => selectedKeys.includes(row.key)).map((row) => row.room_id),
+    [scopedRows, selectedKeys]
+  );
+  const scoped = selectedRoomIds.length > 0;
+  const scopedAccount = activeAccount === ALL_ACCOUNTS ? undefined : activeAccount;
+  const scopeName = scoped
+    ? `选中的 ${selectedRoomIds.length} 个直播间`
+    : activeAccount === ALL_ACCOUNTS
+      ? "全部账号"
+      : `「${activeAccount}」`;
+  const triggerTask = (task: string) =>
+    trigger(
+      scoped ? { task, room_ids: selectedRoomIds } : { task, account: scopedAccount },
+      task,
+      `${scopeName}的${RUN_LABELS[task]}`
+    );
 
   const counts = useMemo(() => {
     const result = { all: scopedRows.length, pending: 0, done: 0, skipped: 0, live: 0, off: 0 };
@@ -589,36 +599,25 @@ export default function TasksPage() {
     { key: "watch", icon: <Icon name="eye" />, label: "仅观看" },
   ];
 
-  const runBatch = async () => {
-    const targets = scopedRows.filter(
-      (row) => selectedKeys.includes(row.key) && autoRunnableTasks(row, settings).length > 0
-    );
-    if (!targets.length) {
-      message.info("所选直播间暂无可执行任务");
-      return;
-    }
-    setRunning("batch");
-    const results = await Promise.allSettled(
-      targets.map((row) =>
-        api("/api/tasks/run", {
-          method: "POST",
-          body: JSON.stringify({ task: "all", account: row.account, room_id: row.room_id }),
-        })
-      )
-    );
-    const failed = results.filter((item) => item.status === "rejected").length;
-    if (failed) message.error(`已触发 ${targets.length - failed} 个直播间，${failed} 个触发失败`);
-    else message.success(`已触发 ${targets.length} 个直播间的任务`);
-    setSelectedKeys([]);
-    setRunning(null);
-    load();
-  };
-
   return (
     <Flex vertical gap={16}>
       <Flex justify="flex-end" align="center" wrap="wrap" gap={12}>
+        {scoped && (
+          <Flex align="center" gap={4}>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              作用于已选的 {selectedRoomIds.length} 个直播间
+            </Typography.Text>
+            <Button type="link" size="small" onClick={() => setSelectedKeys([])}>
+              清除选择
+            </Button>
+          </Flex>
+        )}
         <Flex align="center" gap={8} wrap="wrap">
-          <Tooltip title="拉取最新开播状态与任务面板，逐房间请求约需数秒">
+          <Tooltip
+            title={
+              scoped ? "拉取选中直播间的最新开播状态与任务面板" : "拉取最新开播状态与任务面板，逐房间请求约需数秒"
+            }
+          >
             <Button icon={<Icon name="reload" />} loading={running === "refresh"} onClick={refresh}>
               刷新数据
             </Button>
@@ -707,20 +706,6 @@ export default function TasksPage() {
                   style={{ width: 220 }}
                 />
               </Tooltip>
-              <Tooltip title="按自动路由执行所选直播间的任务">
-                <Button
-                  disabled={selectedKeys.length === 0}
-                  loading={running === "batch"}
-                  onClick={runBatch}
-                >
-                  批量执行{selectedKeys.length > 0 ? `（${selectedKeys.length}）` : ""}
-                </Button>
-              </Tooltip>
-              {selectedKeys.length > 0 && (
-                <Button type="link" onClick={() => setSelectedKeys([])}>
-                  清除选择
-                </Button>
-              )}
             </Flex>
           }
         />

@@ -8,7 +8,7 @@ import aiohttp
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from src.api import BiliApi, BiliApiError
 from src.config import ACCOUNT_OVERRIDE_FIELDS, Settings, load_settings, save_settings
@@ -97,14 +97,16 @@ def account_public(account: dict) -> dict:
 class TaskRunRequest(BaseModel):
     task: Literal["all", "danmaku", "like", "watch"] = "all"
     account: str | None = None
-    room_id: int | None = None
-    # 仅操作列单行执行携带，跳过开播状态路由；顶部按账号触发仍走自动逻辑
+    # 为空表示账号下全部房间；顶部勾选后传入选中的房间，操作列单行执行只传一个
+    room_ids: list[int] = Field(default_factory=list)
+    # 仅操作列单行执行携带，跳过开播状态路由；顶部触发仍走自动逻辑
     manual: bool = False
 
 
 class RoomRefreshRequest(BaseModel):
     account: str | None = None
-    room_id: int | None = None
+    # 为空表示账号下全部房间
+    room_ids: list[int] = Field(default_factory=list)
 
 
 scheduler = Scheduler(load_settings())
@@ -192,7 +194,7 @@ async def run_tasks(payload: TaskRunRequest | None = None) -> dict:
     # 手动触发：默认全量一轮，可按任务类型、账号、房间单独执行
     req = payload or TaskRunRequest()
     asyncio.create_task(
-        scheduler.run_tasks_now(req.task, req.account, req.room_id, manual=req.manual)
+        scheduler.run_tasks_now(req.task, req.account, req.room_ids, manual=req.manual)
     )
     return {"started": True}
 
@@ -201,7 +203,7 @@ async def run_tasks(payload: TaskRunRequest | None = None) -> dict:
 async def refresh_rooms(payload: RoomRefreshRequest | None = None) -> dict:
     # 手动刷新任务状态：等待刷新完成再返回，前端随即拉取最新数据
     req = payload or RoomRefreshRequest()
-    await scheduler.refresh_now(req.account, req.room_id)
+    await scheduler.refresh_now(req.account, req.room_ids)
     return {"refreshed": True}
 
 

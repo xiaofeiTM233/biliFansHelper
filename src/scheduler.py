@@ -273,7 +273,7 @@ class AccountWorker:
             logger.info(f"[{self.state.name}] 关注开播列表命中 {count} 个粉丝牌房间")
 
     async def refresh(
-        self, room_id: int | None = None, *, panels: bool = False
+        self, room_ids: set[int] | None = None, *, panels: bool = False
     ) -> None:
         # 刷新即上一轮的复检：panel 更新开播与亲密度；指定房间或手动全量刷新时才回填任务面板
         self.state.reset_if_new_day()
@@ -284,26 +284,29 @@ class AccountWorker:
             self.state.apply_panel_medal(medal)
         await self._refresh_live_status()
         self._touch()
-        if room_id is not None:
-            room = self.state.rooms.get(room_id)
-            if room:
-                await self._fetch_task_panel(room)
+        if room_ids is not None:
+            # 只回填指定房间的任务面板，多个房间之间留出间隔避免触发风控
+            targets = [r for r in self.state.rooms.values() if r.room_id in room_ids]
+        elif panels:
+            targets = list(self.state.rooms.values())
+        else:
             return
-        if panels:
-            # 手动全量刷新时逐房间回填任务面板，请求之间留出间隔避免触发风控
-            for room in list(self.state.rooms.values()):
-                await self._fetch_task_panel(room)
+        for index, room in enumerate(targets):
+            if index:
                 await asyncio.sleep(PANEL_FETCH_CD)
+            await self._fetch_task_panel(room)
 
-    async def run_danmaku(self, room_id: int | None = None, *, manual: bool = False) -> None:
-        # 弹幕任务：未开播的待做房间发满单轮条数，间隔 danmaku_cd，可按房间单独执行
+    async def run_danmaku(
+        self, room_ids: set[int] | None = None, *, manual: bool = False
+    ) -> None:
+        # 弹幕任务：未开播的待做房间发满单轮条数，间隔 danmaku_cd，可按指定房间执行
         # 开播状态只约束自动调度，手动执行用户点名即发送
         if self.settings.danmaku_count == 0:
             return
         targets = [
             r
             for r in self.state.pending_rooms(self.settings)
-            if (room_id is None or r.room_id == room_id)
+            if (room_ids is None or r.room_id in room_ids)
             and (manual or r.live_status != 1)
             and (
                 not r.panel_checked
@@ -340,14 +343,14 @@ class AccountWorker:
                 progress.done = True
             self._touch()
 
-    def start_like(self, room_id: int | None = None, *, manual: bool = False) -> None:
+    def start_like(self, room_ids: set[int] | None = None, *, manual: bool = False) -> None:
         # 点赞后台任务：开播中的待做房间每天上报一次，按房间跟踪；like_cd=-1 表示关闭
         # 开播状态只约束自动调度，手动执行用户点名即上报
         if self.settings.like_cd == -1:
             return
         started = 0
         for room in self.state.pending_rooms(self.settings):
-            if room_id is not None and room.room_id != room_id:
+            if room_ids is not None and room.room_id not in room_ids:
                 continue
             progress = room.tasks.get("like")
             if (
@@ -389,11 +392,11 @@ class AccountWorker:
             progress.got = progress.limit
             self._touch()
 
-    def ensure_watch(self, room_id: int | None = None, *, manual: bool = False) -> None:
-        # 开播中的待做房间补建心跳会话；已建或已完成跳过，可按房间单独执行
+    def ensure_watch(self, room_ids: set[int] | None = None, *, manual: bool = False) -> None:
+        # 开播中的待做房间补建心跳会话；已建或已完成跳过，可按指定房间执行
         # 触发模式与开播状态只约束自动调度，手动执行不受限制，未开播会话在循环内自行退出
         for room in self.state.pending_rooms(self.settings):
-            if room_id is not None and room.room_id != room_id:
+            if room_ids is not None and room.room_id not in room_ids:
                 continue
             progress = room.tasks.get("watchLive")
             if (not manual and room.live_status != 1) or (
@@ -584,33 +587,35 @@ class Scheduler:
         self,
         task: str = "all",
         account: str | None = None,
-        room_id: int | None = None,
+        room_ids: list[int] | None = None,
         *,
         manual: bool = False,
     ) -> None:
         # 手动执行：按任务类型/账号/房间过滤，先刷新状态再路由执行
-        # manual 仅由操作列单行执行携带以跳过开播状态路由，顶部按账号触发仍按自动逻辑
+        # manual 仅由操作列单行执行携带以跳过开播状态路由，顶部触发仍按自动逻辑
+        # 多房间共用一次刷新，任务面板由各类任务执行前按需拉取，不逐房间重复拉全量 panel
+        rooms = set(room_ids) if room_ids else None
         self._rounding = True
         try:
             for worker in self.workers:
                 if account is not None and worker.state.name != account:
                     continue
-                if room_id is not None and room_id not in worker.state.rooms:
+                if rooms is not None and not rooms & worker.state.rooms.keys():
                     continue
                 if not worker.enabled:
                     logger.info(f"[{worker.state.name}] 账号已停用，忽略手动任务")
                     continue
                 try:
-                    await worker.refresh(room_id=room_id)
+                    await worker.refresh()
                     if task in ("all", "like"):
-                        worker.start_like(room_id=room_id, manual=manual)
+                        worker.start_like(room_ids=rooms, manual=manual)
                     if task in ("all", "watch"):
-                        worker.ensure_watch(room_id=room_id, manual=manual)
+                        worker.ensure_watch(room_ids=rooms, manual=manual)
                     if task in ("all", "danmaku"):
-                        await worker.run_danmaku(room_id=room_id, manual=manual)
+                        await worker.run_danmaku(room_ids=rooms, manual=manual)
                 except BiliApiError as e:
                     logger.error(f"[{worker.state.name}] 手动任务失败: {e}")
-            scope = f"{task}/{account or '全部账号'}/{room_id or '全部房间'}"
+            scope = f"{task}/{account or '全部账号'}/{len(rooms) if rooms else '全部房间'}"
             logger.info(f"手动任务完成：{scope}")
         finally:
             self._rounding = False
@@ -618,24 +623,25 @@ class Scheduler:
     async def refresh_now(
         self,
         account: str | None = None,
-        room_id: int | None = None,
+        room_ids: list[int] | None = None,
     ) -> None:
         # 手动刷新：按账号/房间过滤，只更新开播状态、亲密度与任务面板，不执行任务
+        rooms = set(room_ids) if room_ids else None
         self._rounding = True
         try:
             for worker in self.workers:
                 if account is not None and worker.state.name != account:
                     continue
-                if room_id is not None and room_id not in worker.state.rooms:
+                if rooms is not None and not rooms & worker.state.rooms.keys():
                     continue
                 if not worker.enabled:
                     logger.info(f"[{worker.state.name}] 账号已停用，忽略手动刷新")
                     continue
                 try:
-                    await worker.refresh(room_id=room_id, panels=True)
+                    await worker.refresh(rooms, panels=True)
                 except BiliApiError as e:
                     logger.error(f"[{worker.state.name}] 手动刷新失败: {e}")
-            scope = f"{account or '全部账号'}/{room_id or '全部房间'}"
+            scope = f"{account or '全部账号'}/{len(rooms) if rooms else '全部房间'}"
             logger.info(f"手动刷新完成：{scope}")
         finally:
             self._rounding = False

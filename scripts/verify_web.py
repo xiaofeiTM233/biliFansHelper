@@ -84,7 +84,7 @@ def main_fn() -> None:
             "started": True
         }
         assert client.post(
-            "/api/tasks/run", json={"task": "like", "room_id": 1}
+            "/api/tasks/run", json={"task": "like", "room_ids": [1]}
         ).json() == {"started": True}
         assert client.post("/api/tasks/run", json={"task": "bad"}).status_code == 422
 
