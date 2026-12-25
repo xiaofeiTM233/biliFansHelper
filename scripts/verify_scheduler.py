@@ -20,8 +20,11 @@ class StubApi:
         self.danmaku_sent = []
         self.likes = []
         self.medal_pages = []
+        self.login_calls = 0
+        self.following_calls = 0
 
     async def login_verify(self):
+        self.login_calls += 1
         return {"mid": 42, "name": "验收号"}
 
     async def get_room_status_by_uids(self, uids):
@@ -29,6 +32,10 @@ class StubApi:
             str(uid): {"uid": uid, "live_status": 1 if uid == 2002 else 0}
             for uid in uids
         }
+
+    async def get_my_following_live(self):
+        self.following_calls += 1
+        return [{"uid": 2002, "is_living": True}]
 
     async def get_fans_medals(self):
         for medal in self.medal_pages:
@@ -137,6 +144,23 @@ async def main() -> None:
     stub.danmaku_sent.clear()
     await scheduler.run_tasks_now("danmaku", account="验收号", room_id=100)
     assert {room for room, _ in stub.danmaku_sent} == {100}
+
+    # 同日缓存恢复：开播状态不随缓存恢复，bootstrap 只刷新开播状态而不再登录验证与建表
+    cached = AccountWorker("验收号", "ak", None, settings)
+    cached.api = stub
+    assert cached.restore_cache(
+        {
+            "uid": 42,
+            "name": "验收号",
+            "rooms": [{"room_id": 200, "anchor_id": 2002, "live_status": 2}],
+        }
+    )
+    assert cached.state.rooms[200].live_status == 0, "缓存恢复不应沿用开播状态"
+    logins, following = stub.login_calls, stub.following_calls
+    await cached.bootstrap()
+    assert stub.login_calls == logins, "缓存恢复后不应再登录验证"
+    assert stub.following_calls == following + 1, "缓存恢复后仍应拉取开播状态"
+    assert cached.state.rooms[200].live_status == 1, "开播状态应由接口刷新得到"
 
     print("verify scheduler: OK")
 

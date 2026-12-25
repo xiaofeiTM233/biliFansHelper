@@ -200,6 +200,8 @@ class AccountWorker:
                 room = RoomState(**item)
             except (ValidationError, TypeError):
                 continue
+            # 开播状态不缓存，恢复后一律由接口重新拉取，避免沿用已过期的缓存值
+            room.live_status = 0
             self.state.rooms[room.room_id] = room
         self.restored = bool(self.state.rooms)
         return self.restored
@@ -210,11 +212,12 @@ class AccountWorker:
             self.on_change()
 
     async def bootstrap(self) -> None:
-        # 固定流程：登录验证 → panel 建档 → 任务面板执行前按需拉取；已有当日缓存则跳过全部请求
+        # 固定流程：登录验证 → panel 建档 → 任务面板执行前按需拉取；已有当日缓存只跳过登录验证与建表，开播状态仍实时拉取
         if self.restored:
             logger.info(
-                f"[{self.state.name}] 已从本地缓存恢复 {len(self.state.rooms)} 个牌子，跳过启动请求"
+                f"[{self.state.name}] 已从本地缓存恢复 {len(self.state.rooms)} 个牌子，仅刷新开播状态"
             )
+            await self._refresh_live_status()
             return
         mine = await self.api.login_verify()
         self.uid = int(mine.get("mid") or self.uid or 0)
