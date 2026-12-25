@@ -145,6 +145,15 @@ async def main() -> None:
     await scheduler.run_tasks_now("danmaku", account="验收号", room_id=100)
     assert {room for room, _ in stub.danmaku_sent} == {100}
 
+    # 手动执行不按开播状态路由：直播中房间也发弹幕，未开播房间也点赞
+    stub.danmaku_sent.clear()
+    await scheduler.run_tasks_now("danmaku", account="验收号", room_id=200)
+    assert {room for room, _ in stub.danmaku_sent} == {200}, "手动执行应向直播中房间发弹幕"
+    worker.start_like(room_id=100, manual=True)
+    assert 100 in worker.like_tasks, "手动执行应向未开播房间发起点赞"
+    await worker.like_tasks[100]
+    assert (100, 42) in stub.likes
+
     # 同日缓存恢复：开播状态不随缓存恢复，bootstrap 只刷新开播状态而不再登录验证与建表
     cached = AccountWorker("验收号", "ak", None, settings)
     cached.api = stub

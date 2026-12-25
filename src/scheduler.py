@@ -330,15 +330,16 @@ class AccountWorker:
                 await self._fetch_task_panel(room)
                 await asyncio.sleep(PANEL_FETCH_CD)
 
-    async def run_danmaku(self, room_id: int | None = None) -> None:
+    async def run_danmaku(self, room_id: int | None = None, *, manual: bool = False) -> None:
         # 弹幕任务：未开播的待做房间发满单轮条数，间隔 danmaku_cd，可按房间单独执行
+        # 开播状态只约束自动调度，手动执行用户点名即发送
         if self.settings.danmaku_count == 0:
             return
         targets = [
             r
             for r in self.state.pending_rooms(self.settings)
             if (room_id is None or r.room_id == room_id)
-            and r.live_status != 1
+            and (manual or r.live_status != 1)
             and (
                 not r.panel_checked
                 or not r.tasks.get("sendDanmu", TaskProgress(done=True)).done
@@ -374,8 +375,9 @@ class AccountWorker:
                 progress.done = True
             self._touch()
 
-    def start_like(self, room_id: int | None = None) -> None:
+    def start_like(self, room_id: int | None = None, *, manual: bool = False) -> None:
         # 点赞后台任务：开播中的待做房间每天上报一次，按房间跟踪；like_cd=-1 表示关闭
+        # 开播状态只约束自动调度，手动执行用户点名即上报
         if self.settings.like_cd == -1:
             return
         started = 0
@@ -384,7 +386,7 @@ class AccountWorker:
                 continue
             progress = room.tasks.get("like")
             if (
-                room.live_status != 1
+                (not manual and room.live_status != 1)
                 or room.like_reported
                 or (room.panel_checked and (progress is None or progress.done))
             ):
@@ -392,19 +394,21 @@ class AccountWorker:
             existed = self.like_tasks.get(room.room_id)
             if existed and not existed.done():
                 continue
-            self.like_tasks[room.room_id] = asyncio.create_task(self._like_room(room))
+            self.like_tasks[room.room_id] = asyncio.create_task(
+                self._like_room(room, manual=manual)
+            )
             started += 1
         if started:
             logger.info(
                 f"[{self.state.name}] 点赞任务开始：{started} 个房间各 {LIKE_TOTAL} 次"
             )
 
-    async def _like_room(self, room: RoomState) -> None:
-        # 执行前补拉面板，已下播或已完成的房间直接退出
+    async def _like_room(self, room: RoomState, *, manual: bool = False) -> None:
+        # 执行前补拉面板，自动调度下已下播或已完成的房间直接退出
         if not await self.ensure_panel(room):
             return
         progress = room.tasks.get("like")
-        if room.live_status != 1 or progress is None or progress.done:
+        if (not manual and room.live_status != 1) or progress is None or progress.done:
             return
         for _ in range(LIKE_TOTAL):
             try:
@@ -420,14 +424,14 @@ class AccountWorker:
             progress.got = progress.limit
             self._touch()
 
-    def ensure_watch(self, room_id: int | None = None) -> None:
+    def ensure_watch(self, room_id: int | None = None, *, manual: bool = False) -> None:
         # 开播中的待做房间补建心跳会话；已建或已完成跳过，可按房间单独执行
-        # 触发模式门禁在调度器层，手动执行不受模式限制
+        # 触发模式与开播状态只约束自动调度，手动执行不受限制，未开播会话在循环内自行退出
         for room in self.state.pending_rooms(self.settings):
             if room_id is not None and room.room_id != room_id:
                 continue
             progress = room.tasks.get("watchLive")
-            if room.live_status != 1 or (
+            if (not manual and room.live_status != 1) or (
                 room.panel_checked and (progress is None or progress.done)
             ):
                 continue
@@ -616,11 +620,11 @@ class Scheduler:
                 try:
                     await worker.refresh(room_id=room_id)
                     if task in ("all", "like"):
-                        worker.start_like(room_id=room_id)
+                        worker.start_like(room_id=room_id, manual=True)
                     if task in ("all", "watch"):
-                        worker.ensure_watch(room_id=room_id)
+                        worker.ensure_watch(room_id=room_id, manual=True)
                     if task in ("all", "danmaku"):
-                        await worker.run_danmaku(room_id=room_id)
+                        await worker.run_danmaku(room_id=room_id, manual=True)
                 except BiliApiError as e:
                     logger.error(f"[{worker.state.name}] 手动任务失败: {e}")
             scope = f"{task}/{account or '全部账号'}/{room_id or '全部房间'}"

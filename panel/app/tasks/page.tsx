@@ -117,21 +117,20 @@ function Icon({ name, size = 14 }: { name: string; size?: number }) {
   );
 }
 
+// 手动执行不按开播状态路由，只剩房间范围与配置开关两类限制
 function canRunTask(room: Room, type: string, settings: Settings | null): boolean {
   if (roomStatus(room, settings) !== "pending") return false;
   const progress = room.tasks[type];
   if (!progress || progress.done) return false;
-  if (type === "sendDanmu") {
-    return room.live_status !== 1 && (settings?.danmaku_count ?? 1) !== 0;
-  }
-  if (type === "like") {
-    return room.live_status === 1 && settings?.like_cd !== -1;
-  }
-  if (type === "watchLive") {
-    // 触发模式只约束自动调度，手动执行不受限制
-    return room.live_status === 1;
-  }
-  return false;
+  if (type === "sendDanmu") return (settings?.danmaku_count ?? 1) !== 0;
+  if (type === "like") return settings?.like_cd !== -1;
+  return true;
+}
+
+// 自动调度按开播状态路由：弹幕只在未开播时发，点赞与观看只在开播时做
+function autoRouted(room: Room, type: string): boolean {
+  if (type === "sendDanmu") return room.live_status !== 1;
+  return room.live_status === 1;
 }
 
 function runnableTasks(room: Room, settings: Settings | null): string[] {
@@ -143,13 +142,11 @@ function taskHint(room: Room, type: string, settings: Settings | null): string {
   const progress = room.tasks[type];
   if (!progress) return "面板未拉取，执行前自动获取";
   if (progress.done) return "已完成";
-  if (canRunTask(room, type, settings)) return "可执行";
   if (roomStatus(room, settings) !== "pending") return "该直播间已不执行任务";
-  if (type === "sendDanmu") {
-    return (settings?.danmaku_count ?? 1) === 0 ? "弹幕已关闭" : "直播中暂停";
-  }
-  if (type === "like") return settings?.like_cd === -1 ? "点赞已关闭" : "待开播";
-  return "待开播";
+  if (type === "sendDanmu" && (settings?.danmaku_count ?? 1) === 0) return "弹幕已关闭";
+  if (type === "like" && settings?.like_cd === -1) return "点赞已关闭";
+  if (!autoRouted(room, type)) return "自动调度跳过，可手动执行";
+  return "可执行";
 }
 
 function TaskCell({ room, type, settings }: { room: Room; type: string; settings: Settings | null }) {
