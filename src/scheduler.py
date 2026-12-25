@@ -21,6 +21,8 @@ _TASK_PROGRESS = re.compile(r"(\d+)\s*/\s*(\d+)")
 ROUTED_TASKS = ("sendDanmu", "like", "watchLive")
 # 手动全量刷新时逐房间拉取任务面板的间隔，避免短时间大量请求触发风控
 PANEL_FETCH_CD = 0.5
+# 状态表只在内存里变更，每隔该秒数统一回写一次，避免并发任务同一秒内触发几十次写文件
+STATE_FLUSH_INTERVAL = 60
 
 
 class TaskProgress(BaseModel):
@@ -166,7 +168,7 @@ class AccountWorker:
         self.uid = uid
         self.watch_tasks: dict[int, asyncio.Task] = {}
         self.like_tasks: dict[int, asyncio.Task] = {}
-        # 状态变更回调由调度器注入，用于把状态表落盘
+        # 状态变更回调由调度器注入，用于标记状态表待落盘
         self.on_change: Callable[[], None] | None = None
         # 启动时是否已从本地缓存恢复状态表
         self.restored = False
@@ -196,7 +198,7 @@ class AccountWorker:
         return self.restored
 
     def _touch(self) -> None:
-        # 状态表有变更时通知调度器落盘
+        # 状态表有变更时通知调度器标记待落盘，写盘由定时器统一完成
         if self.on_change:
             self.on_change()
 
@@ -482,6 +484,7 @@ class Scheduler:
         # 定时任务当日已触发的标记，按任务名分组，跨天自动清理
         self._fired: dict[str, set[str]] = {}
         self._cache = load_state()
+        self._dirty = False
 
     def add_account(
         self,
@@ -503,7 +506,7 @@ class Scheduler:
             enabled=enabled,
         )
         worker.restore_cache(self._cache.get(self._cache_key(access_key)))
-        worker.on_change = self.save_state
+        worker.on_change = self.mark_dirty
         self.workers.append(worker)
         return worker
 
@@ -512,9 +515,15 @@ class Scheduler:
         # 缓存以 access_key 的摘要为键，文件中不保存凭证本身
         return hashlib.sha256(access_key.encode()).hexdigest()[:16]
 
-    def save_state(self) -> None:
-        # 状态表落盘，同一天内重启直接恢复，避免启动时重复请求
-        save_state(
+    def mark_dirty(self) -> None:
+        # 只置标记不做 IO，落盘交给 flush_state
+        self._dirty = True
+
+    def flush_state(self) -> None:
+        # 状态表落盘，同一天内重启直接恢复；写成功才清脏标记，失败由下一轮定时器重试
+        if not self._dirty:
+            return
+        saved = save_state(
             {
                 self._cache_key(worker.access_key): {
                     "uid": worker.uid,
@@ -526,6 +535,14 @@ class Scheduler:
                 for worker in self.workers
             }
         )
+        if saved:
+            self._dirty = False
+
+    async def state_flush_loop(self) -> None:
+        # 定时回写内存中的状态表
+        while True:
+            await asyncio.sleep(STATE_FLUSH_INTERVAL)
+            self.flush_state()
 
     def refresh_settings(self) -> None:
         # 全局配置变更后同步到各账号，账号级覆盖继续生效

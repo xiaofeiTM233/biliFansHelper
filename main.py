@@ -137,8 +137,12 @@ async def lifespan(app: FastAPI):
     if changed:
         save_accounts([account for account, _ in pairs])
     runner = asyncio.create_task(scheduler.run_forever())
+    flusher = asyncio.create_task(scheduler.state_flush_loop())
     yield
     runner.cancel()
+    flusher.cancel()
+    # 退出前把内存里尚未落盘的状态表写出，否则最近一个周期的进度会丢
+    scheduler.flush_state()
     for worker in scheduler.workers:
         worker.stop()
     await scheduler.http_session.close()
@@ -353,7 +357,7 @@ async def remove_account(uid: int) -> dict:
     if worker:
         worker.stop()
         scheduler.workers.remove(worker)
-        scheduler.save_state()
+        scheduler.mark_dirty()
     return {"removed": uid}
 
 

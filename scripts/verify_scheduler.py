@@ -1,12 +1,15 @@
 # scripts/verify_scheduler.py
 import asyncio
+import json
 import sys
+import tempfile
 from datetime import datetime
 from datetime import time as dtime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from src import state_cache
 from src.config import Settings
 from src.log import setup_logging
 from src.scheduler import AccountWorker, Scheduler
@@ -171,6 +174,20 @@ async def main() -> None:
     assert stub.login_calls == logins, "缓存恢复后不应再登录验证"
     assert stub.following_calls == following + 1, "缓存恢复后仍应拉取开播状态"
     assert cached.state.rooms[200].live_status == 1, "开播状态应由接口刷新得到"
+
+    # 状态表变更只标脏不写盘，flush_state 写盘成功后才清脏；缓存路径指到临时目录避免碰真实文件
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        original_path = state_cache.STATE_PATH
+        state_cache.STATE_PATH = Path(tmp_dir) / "state.json"
+        try:
+            scheduler.mark_dirty()
+            assert scheduler._dirty and not state_cache.STATE_PATH.exists()
+            scheduler.flush_state()
+            assert not scheduler._dirty and state_cache.STATE_PATH.exists()
+            saved = json.loads(state_cache.STATE_PATH.read_text(encoding="utf-8"))
+            assert "验收号" in [item["name"] for item in saved["accounts"].values()]
+        finally:
+            state_cache.STATE_PATH = original_path
 
     print("verify scheduler: OK")
 

@@ -20,8 +20,8 @@ def load_state() -> dict:
     return accounts if isinstance(accounts, dict) else {}
 
 
-def save_state(accounts: dict) -> None:
-    # 先写临时文件再替换，避免写入中断留下残缺缓存
+def save_state(accounts: dict) -> bool:
+    # 先写临时文件再替换，避免写入中断留下残缺缓存；失败只记录并返回 False，由调用方下一轮再写
     data = {"day": date.today().isoformat(), "accounts": accounts}
     tmp = STATE_PATH.with_suffix(".tmp")
     try:
@@ -29,3 +29,5 @@ def save_state(accounts: dict) -> None:
         tmp.replace(STATE_PATH)
     except OSError as e:
         logger.warning(f"状态缓存写入失败: {e}")
+        return False
+    return True
