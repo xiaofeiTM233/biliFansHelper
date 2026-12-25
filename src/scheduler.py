@@ -40,7 +40,7 @@ class RoomState(BaseModel):
     intimacy: int = 0
     next_intimacy: int = 0
     reach_free_limit: bool = False
-    # 0 未开播 / 1 直播中，取值来自 App 关注页开播列表
+    # 0 未开播 / 1 直播中，主来源是 panel 的 room_info.living_status，关注页开播列表只做上调补充
     live_status: int = 0
     # 当日已成功上报过点赞，每天每个房间只执行一次，跨天重置状态表时自动清空
     like_reported: bool = False
@@ -64,7 +64,7 @@ class AccountState:
             self.rooms.clear()
 
     def apply_panel_medal(self, medal: dict) -> None:
-        # panel 条目建档，字段按实际响应容错提取；开播状态不取 panel 字段，统一由关注页开播列表刷新
+        # panel 条目建档，字段按实际响应容错提取
         room_id = medal.get("room_info", {}).get("room_id", 0)
         anchor = medal.get("anchor_info", {})
         info = medal.get("medal", {})
@@ -79,6 +79,11 @@ class AccountState:
         state.today_feed = info.get("today_feed", state.today_feed)
         state.intimacy = info.get("intimacy", state.intimacy)
         state.next_intimacy = info.get("next_intimacy", state.next_intimacy)
+        # 开播状态取 panel 自带的 room_info.living_status，覆盖全部粉丝牌房间且不多发请求
+        living = (medal.get("room_info") or {}).get("living_status")
+        if living is not None:
+            # 轮播等其他取值与未开播同样处理，路由与界面只区分是否直播中
+            state.live_status = 1 if int(living) == 1 else 0
         state.day = date.today().isoformat()
 
     def apply_task_panel(self, room_id: int, panel: dict) -> None:
@@ -203,12 +208,13 @@ class AccountWorker:
             self.on_change()
 
     async def bootstrap(self) -> None:
-        # 固定流程：登录验证 → panel 建档 → 任务面板执行前按需拉取；已有当日缓存只跳过登录验证与建表，开播状态仍实时拉取
+        # 固定流程：登录验证 → panel 建档 → 任务面板执行前按需拉取
+        # 已有当日缓存时只跳过登录验证，panel 仍重拉一次以取得开播状态，开播状态不从缓存恢复
         if self.restored:
             logger.info(
-                f"[{self.state.name}] 已从本地缓存恢复 {len(self.state.rooms)} 个牌子，仅刷新开播状态"
+                f"[{self.state.name}] 已从本地缓存恢复 {len(self.state.rooms)} 个牌子，跳过登录验证，重拉开播状态"
             )
-            await self._refresh_live_status()
+            await self._fill_all_tasks()
             return
         mine = await self.api.login_verify()
         self.uid = int(mine.get("mid") or self.uid or 0)
@@ -221,7 +227,7 @@ class AccountWorker:
         )
 
     async def _fill_all_tasks(self) -> None:
-        # 全量建档：首启与跨天重置后使用，只拉牌子列表与开播状态，不再逐房间预拉任务面板
+        # 全量建档：首启、跨天重置与缓存恢复后使用，只拉牌子列表与开播状态，不再逐房间预拉任务面板
         async for medal in self.api.get_fans_medals():
             self.state.apply_panel_medal(medal)
         await self._refresh_live_status()
@@ -249,13 +255,13 @@ class AccountWorker:
         return await self._fetch_task_panel(room)
 
     async def _refresh_live_status(self) -> None:
-        # 开播状态以 App 关注页开播列表为准，命中粉丝牌房间置为直播中，其余置为未开播
-        # 列表只含已关注且在播的主播，未关注的主播一律按未开播处理
-        # 查询失败时保留上一轮取值，避免把在播房间误判为未开播而在直播中发弹幕
+        # 开播状态主来源是 panel 建档时写入的 living_status，覆盖全部粉丝牌房间
+        # App 关注页开播列表只作补充，把命中房间上调为直播中，覆盖 panel 可能滞后的情形；未命中不下调
+        # 查询失败时保留 panel 的取值
         try:
             items = await self.api.get_my_following_live()
         except (TimeoutError, BiliApiError, aiohttp.ClientError) as e:
-            logger.warning(f"[{self.state.name}] 开播状态查询失败: {e}")
+            logger.warning(f"[{self.state.name}] 关注开播列表查询失败: {e}")
             return
         living: set[int] = set()
         for item in items or []:
@@ -267,10 +273,11 @@ class AccountWorker:
                 continue
         count = 0
         for room in self.state.rooms.values():
-            room.live_status = 1 if room.anchor_id in living else 0
-            count += room.live_status
+            if room.anchor_id in living and room.live_status != 1:
+                room.live_status = 1
+                count += 1
         if count:
-            logger.info(f"[{self.state.name}] 关注开播列表命中 {count} 个粉丝牌房间")
+            logger.info(f"[{self.state.name}] 关注开播列表补充 {count} 个粉丝牌房间为直播中")
 
     async def refresh(
         self, room_ids: set[int] | None = None, *, panels: bool = False

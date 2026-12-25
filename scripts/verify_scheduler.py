@@ -25,6 +25,7 @@ class StubApi:
         self.medal_pages = []
         self.login_calls = 0
         self.following_calls = 0
+        self.following_live = []
 
     async def login_verify(self):
         self.login_calls += 1
@@ -32,7 +33,7 @@ class StubApi:
 
     async def get_my_following_live(self):
         self.following_calls += 1
-        return [{"uid": 2002, "is_living": True}]
+        return self.following_live
 
     async def get_fans_medals(self):
         for medal in self.medal_pages:
@@ -69,13 +70,13 @@ async def main() -> None:
     stub = StubApi()
     stub.medal_pages = [
         {
-            "room_info": {"room_id": 100},
-            "anchor_info": {"nick_name": "未播", "live_status": 0},
+            "room_info": {"room_id": 100, "living_status": 0},
+            "anchor_info": {"nick_name": "未播"},
             "medal": {"target_id": 1001, "level": 10, "today_feed": 0},
         },
         {
-            "room_info": {"room_id": 200},
-            "anchor_info": {"nick_name": "开播", "live_status": 1},
+            "room_info": {"room_id": 200, "living_status": 1},
+            "anchor_info": {"nick_name": "开播"},
             "medal": {"target_id": 2002, "level": 10, "today_feed": 0},
         },
     ]
@@ -167,7 +168,17 @@ async def main() -> None:
     await worker.like_tasks[100]
     assert (100, 42) in stub.likes
 
-    # 同日缓存恢复：开播状态不随缓存恢复，bootstrap 只刷新开播状态而不再登录验证与建表
+    # 开播状态主来源是 panel 的 living_status，关注页列表只上调不下调
+    stub.following_live = [{"uid": 3003, "is_living": True}]
+    worker.state.apply_panel_medal(
+        {"room_info": {"room_id": 300, "living_status": 0}, "medal": {"target_id": 3003}}
+    )
+    await worker._refresh_live_status()
+    assert worker.state.rooms[300].live_status == 1, "关注页在播应上调为直播中"
+    assert worker.state.rooms[200].live_status == 1, "关注页未命中不应下调 panel 的直播中"
+    assert worker.state.rooms[100].live_status == 0, "panel 未开播且关注页未命中应保持未开播"
+
+    # 同日缓存恢复：开播状态不随缓存恢复，bootstrap 跳过登录验证但仍重拉 panel 与关注页
     cached = AccountWorker("验收号", "ak", None, settings)
     cached.api = stub
     assert cached.restore_cache(
@@ -181,8 +192,8 @@ async def main() -> None:
     logins, following = stub.login_calls, stub.following_calls
     await cached.bootstrap()
     assert stub.login_calls == logins, "缓存恢复后不应再登录验证"
-    assert stub.following_calls == following + 1, "缓存恢复后仍应拉取开播状态"
-    assert cached.state.rooms[200].live_status == 1, "开播状态应由接口刷新得到"
+    assert stub.following_calls == following + 1, "缓存恢复后仍应拉取关注页开播列表"
+    assert cached.state.rooms[200].live_status == 1, "开播状态应由重拉的 panel 得到"
 
     # 状态表变更只标脏不写盘，flush_state 写盘成功后才清脏；缓存路径指到临时目录避免碰真实文件
     with tempfile.TemporaryDirectory() as tmp_dir:
