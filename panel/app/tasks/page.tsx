@@ -707,40 +707,23 @@ export default function TasksPage() {
                   style={{ width: 220 }}
                 />
               </Tooltip>
+              <Tooltip title="按自动路由执行所选直播间的任务">
+                <Button
+                  disabled={selectedKeys.length === 0}
+                  loading={running === "batch"}
+                  onClick={runBatch}
+                >
+                  批量执行{selectedKeys.length > 0 ? `（${selectedKeys.length}）` : ""}
+                </Button>
+              </Tooltip>
+              {selectedKeys.length > 0 && (
+                <Button type="link" onClick={() => setSelectedKeys([])}>
+                  清除选择
+                </Button>
+              )}
             </Flex>
           }
         />
-
-        {selectedKeys.length > 0 && (
-          <Alert
-            type="info"
-            showIcon
-            style={{ marginBottom: 16 }}
-            message={
-              <>
-                已选{" "}
-                <Typography.Text strong style={{ color: token.colorPrimary }}>
-                  {selectedKeys.length}
-                </Typography.Text>{" "}
-                项
-              </>
-            }
-            action={
-              <Flex align="center" gap={8}>
-                <Tooltip title="按自动路由执行所选直播间的任务">
-                  <Button size="small" loading={running === "batch"} onClick={runBatch}>
-                    批量执行
-                  </Button>
-                </Tooltip>
-                <Tooltip title="清除当前选择">
-                  <Button size="small" type="link" onClick={() => setSelectedKeys([])}>
-                    取消选择
-                  </Button>
-                </Tooltip>
-              </Flex>
-            }
-          />
-        )}
 
         <Table<TaskRow>
           rowKey="key"
