@@ -334,17 +334,15 @@ function ActionCell({
   onRun: (row: TaskRow, task: string) => void;
   onRefresh: (row: TaskRow) => void;
 }) {
-  const runnable = runnableTasks(row, settings);
-  const noRunnable = runnable.length === 0;
+  const runnableCount = runnableTasks(row, settings).length;
   const taskItems: MenuProps["items"] = TASK_TYPES.map((type) => {
     const progress = row.tasks[type];
-    const enabled = canRunTask(row, type, settings);
+    const runnable = canRunTask(row, type, settings);
     return {
       key: TASK_PARAM[type],
       icon: <Icon name={TASK_ICON[type]} />,
       label: TASK_LABELS[type],
-      extra: enabled ? `${progress?.got}/${progress?.limit}` : taskHint(row, type, settings),
-      disabled: !enabled,
+      extra: runnable ? `${progress?.got}/${progress?.limit}` : taskHint(row, type, settings),
     };
   });
   const items: MenuProps["items"] = [
@@ -352,12 +350,12 @@ function ActionCell({
       key: "all",
       icon: <Icon name="play" />,
       label: "全部执行",
-      extra: noRunnable ? "当前没有可执行的任务" : `${runnable.length} 项可执行`,
-      disabled: noRunnable,
+      extra: `${runnableCount} 项可执行`,
     },
     { type: "divider" },
     ...taskItems,
   ];
+  // 执行入口不按任务面板与开播状态门禁，两者由后端在执行前按需拉取
   return (
     <Flex align="center" gap={8}>
       <Tooltip title="刷新该直播间的任务状态">
@@ -368,24 +366,20 @@ function ActionCell({
           onClick={() => onRefresh(row)}
         />
       </Tooltip>
-      {roomStatus(row, settings) === "pending" && (
-        <Dropdown
-          menu={{ items, onClick: ({ key }) => onRun(row, key) }}
-          trigger={["click"]}
-          disabled={noRunnable}
-        >
-          <Tooltip title={noRunnable ? "当前没有可执行的任务" : "选择要执行的任务"}>
-            <Button
-              size="small"
-              disabled={noRunnable}
-              icon={<Icon name="down" size={12} />}
-              iconPosition="end"
-            >
-              执行
-            </Button>
-          </Tooltip>
-        </Dropdown>
-      )}
+      <Dropdown
+        menu={{ items, onClick: ({ key }) => onRun(row, key) }}
+        trigger={["click"]}
+      >
+        <Tooltip title="选择要执行的任务">
+          <Button
+            size="small"
+            icon={<Icon name="down" size={12} />}
+            iconPosition="end"
+          >
+            执行
+          </Button>
+        </Tooltip>
+      </Dropdown>
     </Flex>
   );
 }

@@ -12,6 +12,7 @@ export type Room = {
   reach_free_limit: boolean;
   live_status: number;
   tasks: Record<string, TaskProgress>;
+  panel_checked: boolean;
 };
 
 export type AccountMedals = { account: string; rooms: Room[] };
@@ -84,6 +85,8 @@ export function roomStatus(room: Room, settings?: Settings | null): RoomStatus {
   }
   if (settings?.whitelist?.length && !settings.whitelist.includes(room.anchor_id)) return "skipped";
   if (settings?.blacklist?.includes(room.anchor_id)) return "skipped";
+  // 未拉取过任务面板的房间先视为待做，与后端 pending_rooms 口径一致
+  if (!room.panel_checked) return "pending";
   if (!Object.values(room.tasks).some((task) => !task.done)) return "done";
   return "pending";
 }
