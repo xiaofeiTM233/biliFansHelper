@@ -279,6 +279,30 @@ class AccountWorker:
                     continue
                 for room in by_anchor.get(uid, []):
                     room.live_status = live_status
+        await self._apply_following_live(by_anchor)
+
+    async def _apply_following_live(
+        self, by_anchor: dict[int, list[RoomState]]
+    ) -> None:
+        # App 关注页开播列表只含已关注且在播的主播，作为批量接口的补充，只上调不降级
+        try:
+            items = await self.api.get_my_following_live()
+        except (TimeoutError, BiliApiError, aiohttp.ClientError) as e:
+            logger.warning(f"[{self.state.name}] 关注开播列表查询失败: {e}")
+            return
+        count = 0
+        for item in items or []:
+            if not isinstance(item, dict) or not item.get("is_living"):
+                continue
+            try:
+                uid = int(item.get("uid", 0))
+            except (TypeError, ValueError):
+                continue
+            for room in by_anchor.get(uid, []):
+                room.live_status = 1
+                count += 1
+        if count:
+            logger.info(f"[{self.state.name}] 关注开播列表命中 {count} 个粉丝牌房间")
 
     async def refresh(
         self, room_id: int | None = None, *, panels: bool = False

@@ -311,6 +311,14 @@ class BiliApi:
         payload = await self._request("GET", url, params=params)
         return payload.get("data") or {}
 
+    async def get_my_following_live(self) -> list[dict]:
+        # App 关注页开播列表：返回当前账号关注且正在直播的房间，total_count 为在播人数
+        url = f"{LIVE_API}/xlive/app-interface/v2/index/myFollowing"
+        params = self._signed({"network": "wifi"})
+        payload = await self._request("GET", url, params=params)
+        data = payload.get("data") or {}
+        return data.get("list") or []
+
     async def get_activated_medal_info(self, room_id: int, target_id: int) -> dict:
         # 任务面板：有粉丝牌即可查，与佩戴状态无关；APP 签名直调
         url = f"{LIVE_API}/xlive/app-ucenter/v1/fansMedal/GetActivatedMedalInfo"
