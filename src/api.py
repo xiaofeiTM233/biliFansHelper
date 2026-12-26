@@ -216,8 +216,8 @@ class BiliApi:
 
     # ---------- 执行类 ----------
 
-    async def send_danmaku(self, room_id: int, msg: str) -> str:
-        # 凭证在 URL 签名，弹幕内容在 body；code 0 但 message 非空属软拦截，重发保底文案
+    async def send_danmaku(self, room_id: int, msg: str, retry_msg: str) -> str:
+        # 凭证在 URL 签名，弹幕内容在 body；code 0 但 message 非空属软拦截，换池内另一条重发
         url = f"{LIVE_API}/xlive/app-room/v1/dM/sendmsg"
         params = self._signed({})
         body = {
@@ -229,7 +229,7 @@ class BiliApi:
         }
         payload = await self._request("POST", url, params=params, data=body)
         if payload.get("message"):
-            body["msg"] = "111"
+            body["msg"] = retry_msg
             await asyncio.sleep(3)
             payload = await self._request(
                 "POST", url, params=self._signed({}), data=body

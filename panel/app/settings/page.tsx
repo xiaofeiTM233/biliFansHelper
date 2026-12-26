@@ -88,6 +88,7 @@ const FIELD_LABELS: Record<string, string> = {
   danmaku_cd: "弹幕间隔",
   danmaku_count: "单轮弹幕",
   danmaku_total: "弹幕上限",
+  danmaku_pool: "弹幕内容",
   watchinglive_cd: "心跳间隔",
   min_intimacy_threshold: "亲密度阈值",
   whitelist: "白名单",
@@ -126,6 +127,7 @@ function toSettings(values: FormValues): Settings {
     danmaku_times: [...values.danmaku_times].map(normalizeTime).filter(Boolean).sort(),
     like_times: [...values.like_times].map(normalizeTime).filter(Boolean).sort(),
     watch_times: [...values.watch_times].map(normalizeTime).filter(Boolean).sort(),
+    danmaku_pool: [...new Set((values.danmaku_pool ?? []).map((s) => s.trim()).filter(Boolean))],
   };
 }
 
@@ -163,6 +165,7 @@ function changedKeys(draft: FormValues, saved: Settings): string[] {
     "danmaku_cd",
     "danmaku_count",
     "danmaku_total",
+    "danmaku_pool",
     "watchinglive_cd",
     "min_intimacy_threshold",
     "whitelist",
@@ -842,6 +845,20 @@ export default function SettingsPage() {
                   desc="每个房间每天最多发送条数，与任务面板上限取小，0 表示关闭"
                 >
                   <NumField name="danmaku_total" min={0} unit="条" />
+                </SettingRow>
+                <SettingRow label="弹幕内容" desc="发送时从中随机取一条，输入后回车添加，至少保留一条">
+                  <Form.Item
+                    name="danmaku_pool"
+                    style={{ marginBottom: 0 }}
+                    rules={[
+                      {
+                        validator: (_, value: string[]) =>
+                          (value ?? []).some((s) => s.trim()) ? Promise.resolve() : Promise.reject(new Error("至少填写一条弹幕")),
+                      },
+                    ]}
+                  >
+                    <Select mode="tags" placeholder="输入弹幕后回车" open={false} suffixIcon={null} style={{ width: 320 }} />
+                  </Form.Item>
                 </SettingRow>
               </Panel>
 

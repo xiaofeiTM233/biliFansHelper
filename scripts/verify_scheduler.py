@@ -66,7 +66,7 @@ class StubApi:
             ],
         }
 
-    async def send_danmaku(self, room_id, msg):
+    async def send_danmaku(self, room_id, msg, retry_msg):
         self.danmaku_sent.append((room_id, msg))
         return msg
 

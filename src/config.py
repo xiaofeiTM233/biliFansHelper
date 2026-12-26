@@ -35,6 +35,8 @@ class Settings(BaseModel):
     danmaku_cd: int = Field(default=10, ge=0)
     danmaku_count: int = Field(default=5, ge=0)
     danmaku_total: int = Field(default=10, ge=0)
+    # 弹幕内容池，发送时随机取一条，池子只走全局不进账号级覆盖
+    danmaku_pool: list[str] = Field(default_factory=lambda: ["[花]", "[比心]"])
     watchinglive_cd: int = Field(default=60, ge=0)
     # 亲密度阈值：今日亲密度达到该值的牌子跳过，0 表示全部执行
     min_intimacy_threshold: int = Field(default=0, ge=0)
@@ -58,6 +60,15 @@ class Settings(BaseModel):
             ):
                 raise ValueError(f"时刻格式应为 HH:MM: {t}")
         return times
+
+    @field_validator("danmaku_pool")
+    @classmethod
+    def _check_pool(cls, pool: list[str]) -> list[str]:
+        # 去空白与重复并保持原顺序，空池会让弹幕任务无从取词，直接拒绝
+        cleaned = list(dict.fromkeys(m.strip() for m in pool if m.strip()))
+        if not cleaned:
+            raise ValueError("弹幕内容至少保留一条")
+        return cleaned
 
     def task_mode(self, task: str) -> TaskMode:
         return getattr(self, f"{task}_mode")

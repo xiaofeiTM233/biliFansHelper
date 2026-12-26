@@ -143,8 +143,6 @@ class AccountState:
         )
 
 
-# 弹幕内容用 emoji 表情，不携带文字避免风控
-DANMAKU_POOL = ["[鼓掌]", "[打call]", "[么么哒]", "[妙啊]", "[星星眼]"]
 # 每个开播房间每天只上报一次，单次 click_time=300，与 test_like.py 一致
 LIKE_TOTAL = 1
 
@@ -303,6 +301,13 @@ class AccountWorker:
                 await asyncio.sleep(PANEL_FETCH_CD)
             await self._fetch_task_panel(room)
 
+    def _pick_danmaku(self) -> tuple[str, str]:
+        # 正文与软拦截重试各取一条，池内多于一条时重试换用不同内容以提高通过率
+        pool = self.settings.danmaku_pool
+        msg = random.choice(pool)
+        others = [m for m in pool if m != msg]
+        return msg, random.choice(others) if others else msg
+
     async def run_danmaku(
         self, room_ids: set[int] | None = None, *, manual: bool = False
     ) -> None:
@@ -335,9 +340,8 @@ class AccountWorker:
             remaining = min(self.settings.danmaku_total, progress.limit) - progress.got
             for _ in range(min(self.settings.danmaku_count, max(remaining, 0))):
                 try:
-                    await self.api.send_danmaku(
-                        room.room_id, random.choice(DANMAKU_POOL)
-                    )
+                    msg, retry_msg = self._pick_danmaku()
+                    await self.api.send_danmaku(room.room_id, msg, retry_msg)
                 except BiliApiError as e:
                     logger.warning(
                         f"[{self.state.name}] 弹幕发送失败 room={room.room_id}: {e}"
