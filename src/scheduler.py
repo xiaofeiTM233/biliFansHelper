@@ -42,7 +42,7 @@ class RoomState(BaseModel):
     reach_free_limit: bool = False
     # 0 未开播 / 1 直播中，主来源是 panel 的 room_info.living_status，关注页开播列表只做上调补充
     live_status: int = 0
-    # 当日已成功上报过点赞，每天每个房间只执行一次，跨天重置状态表时自动清空
+    # 当日已执行过点赞，无论面板是否确认都不再重复，跨天重置状态表时自动清空
     like_reported: bool = False
     tasks: dict[str, TaskProgress] = Field(default_factory=dict)
     # 任务面板是否已在当日拉取过；启动时不再逐房间预拉，执行前按需补齐
@@ -399,12 +399,15 @@ class AccountWorker:
         for attempt in range(LIKE_TOTAL):
             if attempt:
                 await asyncio.sleep(self.settings.like_cd)
+            # 点赞请求失败只报错不重试，同样记为已上报，避免下一轮对同一房间反复点赞
             try:
                 await self.api.like_interact_v3(room.room_id, room.anchor_id, self.uid)
-            except BiliApiError as e:
-                logger.warning(f"[{self.state.name}] 点赞失败 room={room.room_id}: {e}")
+            except (TimeoutError, BiliApiError, aiohttp.ClientError) as e:
+                logger.error(f"[{self.state.name}] 点赞失败 room={room.room_id}: {e}")
+                room.like_reported = True
+                self._touch()
                 return False
-        # 以面板复检结果为准：面板不可达时按已完成记录避免同日重复上报，面板仍显示未完成则不记为已上报，留待下一轮重试
+        # 以面板复检结果为准：面板不可达时按已完成记录，面板仍显示未完成则只报错，两者当天都不再重复上报
         if not await self._fetch_task_panel(room):
             room.like_reported = True
             progress.done = True
@@ -413,9 +416,11 @@ class AccountWorker:
             return True
         progress = room.tasks.get("like")
         if progress is None or not progress.done:
-            logger.warning(
-                f"[{self.state.name}] 点赞后面板未显示完成 room={room.room_id}，留待下一轮重试"
+            logger.error(
+                f"[{self.state.name}] 点赞后面板未显示完成 room={room.room_id}"
             )
+            room.like_reported = True
+            self._touch()
             return False
         room.like_reported = True
         self._touch()

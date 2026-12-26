@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src import state_cache
+from src.api import BiliApiError
 from src.config import Settings
 from src.log import setup_logging
 from src.scheduler import AccountWorker, Scheduler
@@ -28,6 +29,7 @@ class StubApi:
         self.following_live = []
         self.liked_rooms = set()
         self.drop_like_rooms = set()
+        self.fail_like_rooms = set()
 
     async def login_verify(self):
         self.login_calls += 1
@@ -70,6 +72,8 @@ class StubApi:
 
     async def like_interact_v3(self, room_id, anchor_id, uid):
         self.likes.append((room_id, uid))
+        if room_id in self.fail_like_rooms:
+            raise BiliApiError(-352, "鉴权无效")
         if room_id not in self.drop_like_rooms:
             self.liked_rooms.add(room_id)
 
@@ -187,20 +191,28 @@ async def main() -> None:
     assert worker.state.rooms[200].live_status == 1, "关注页未命中不应下调 panel 的直播中"
     assert worker.state.rooms[100].live_status == 0, "panel 未开播且关注页未命中应保持未开播"
 
-    # 点赞后面板未显示完成时不记为已上报，下一轮会重试；面板确认后才记为已上报并不再重复
+    # 点赞后面板未显示完成只报错并记为已上报，当天不再重试
     stub.drop_like_rooms.add(300)
     worker.start_like(room_ids={300})
     await worker.like_tasks[300]
-    assert (300, 42) in stub.likes and not worker.state.rooms[300].like_reported, (
-        "未确认的点赞不应记为已上报"
+    assert (300, 42) in stub.likes and worker.state.rooms[300].like_reported, (
+        "未确认的点赞也应记为已上报以免重试"
     )
-    stub.drop_like_rooms.discard(300)
-    worker.start_like(room_ids={300})
-    await worker.like_tasks[300]
-    assert worker.state.rooms[300].like_reported, "面板确认后应记为已上报"
     worker.start_like(room_ids={300})
     await asyncio.sleep(0)
-    assert len([r for r, _ in stub.likes if r == 300]) == 2, "已上报的房间当天不再重复点赞"
+    assert len([r for r, _ in stub.likes if r == 300]) == 1, "未确认的点赞当天不应重试"
+
+    # 点赞请求报错同样只报错并记为已上报，当天不再重试
+    worker.state.rooms[300].like_reported = False
+    stub.fail_like_rooms.add(300)
+    worker.start_like(room_ids={300})
+    await worker.like_tasks[300]
+    assert worker.state.rooms[300].like_reported, "请求失败的点赞也应记为已上报以免重试"
+    worker.start_like(room_ids={300})
+    await asyncio.sleep(0)
+    assert len([r for r, _ in stub.likes if r == 300]) == 2, (
+        "请求失败的点赞当天不应重试"
+    )
 
     # 每日弹幕上限与面板上限取小，已发条数以面板进度为准，达到上限后不再发送，上限为 0 视为关闭
     worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2, danmaku_total=8)
