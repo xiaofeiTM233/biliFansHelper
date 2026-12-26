@@ -86,7 +86,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { token } = theme.useToken();
   const [collapsed, setCollapsed] = useState(false);
-  const current = pathname === "/" ? "/" : pathname.replace(/\/+$/, "");
+  // 页面会以 .html 地址直接打开，去掉后缀才能与预渲染时的路径一致，否则水合时标题文本对不上
+  const current = pathname === "/" ? "/" : pathname.replace(/\.html$/, "").replace(/\/+$/, "");
   const borderColor = token.colorBorderSecondary;
 
   // 菜单项留出外边距并使用小圆角，选中态沿用全局主题的浅色主色底
