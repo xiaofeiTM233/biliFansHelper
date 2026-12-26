@@ -4,62 +4,87 @@
 import { api } from "@/lib/api";
 import type { Account, Settings, TaskMode } from "@/lib/types";
 import {
-  Alert,
   App,
   Button,
   Card,
   Checkbox,
-  Col,
   Drawer,
   Flex,
   Form,
   Input,
   InputNumber,
   Popconfirm,
-  Row,
+  Segmented,
   Select,
+  Slider,
   Space,
   Switch,
   Table,
+  Tag,
+  Tooltip,
   Typography,
 } from "antd";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ColumnsType } from "antd/es/table";
 
-type ListField = "whitelist" | "blacklist" | "danmaku_times" | "like_times" | "watch_times";
+type ListField = "whitelist" | "blacklist";
+type TimesField = "danmaku_times" | "like_times" | "watch_times";
 
-type FormValues = Omit<Settings, ListField> & Record<`${ListField}_text`, string>;
+// 时刻在表单中以标签数组编辑，提交时校验格式
+type FormValues = Omit<Settings, TimesField> & Record<TimesField, string[]>;
 
-type OverrideField = { name: keyof Settings; label: string; min: number };
+type TaskKey = "danmaku" | "like" | "watch";
+
+type OverrideField = { name: keyof Settings; label: string; min: number; unit?: string; help?: string };
 
 const TASK_MODE_OPTIONS: { value: TaskMode; label: string }[] = [
   { value: "manual", label: "手动" },
   { value: "auto", label: "自动" },
   { value: "scheduled", label: "定时" },
 ];
-const TASK_MODE_FIELDS: { task: "danmaku" | "like" | "watch"; label: string }[] = [
-  { task: "danmaku", label: "弹幕" },
-  { task: "like", label: "点赞" },
-  { task: "watch", label: "观看" },
+const TASK_MODE_FIELDS: { task: TaskKey; label: string; sub: string }[] = [
+  { task: "danmaku", label: "弹幕", sub: "仅对未开播房间发送" },
+  { task: "like", label: "点赞", sub: "仅对开播中房间，每日 1 次" },
+  { task: "watch", label: "观看", sub: "仅对开播中房间建立心跳" },
 ];
+const MODE_DESC: Record<TaskMode, string> = {
+  manual: "不自动触发",
+  auto: "每轮轮询触发",
+  scheduled: "到达设定时刻触发",
+};
 
-// 与后端 ACCOUNT_OVERRIDE_FIELDS 保持一致，interval 与 danmaku_times 只走全局
+// 与后端 ACCOUNT_OVERRIDE_FIELDS 保持一致，模式、时刻与 interval 只走全局
 const OVERRIDE_NUMBERS: OverrideField[] = [
-  { name: "like_cd", label: "点赞间隔秒（-1 关闭）", min: -1 },
-  { name: "danmaku_cd", label: "弹幕间隔秒", min: 0 },
-  { name: "danmaku_count", label: "弹幕单轮条数（0 关闭）", min: 0 },
-  { name: "danmaku_total", label: "弹幕每日上限", min: 0 },
-  { name: "min_intimacy_threshold", label: "今日亲密度阈值（0 全做）", min: 0 },
-  { name: "watchinglive_cd", label: "观看心跳间隔秒", min: 0 },
+  { name: "like_cd", label: "点赞间隔", min: -1, unit: "秒", help: "-1 表示关闭" },
+  { name: "danmaku_cd", label: "弹幕发送间隔", min: 0, unit: "秒" },
+  { name: "danmaku_count", label: "单轮弹幕条数", min: 0, unit: "条", help: "0 表示关闭" },
+  { name: "danmaku_total", label: "每日弹幕上限", min: 0, unit: "条", help: "每个房间每天最多发送的弹幕条数，不超过任务面板上限" },
+  { name: "watchinglive_cd", label: "观看心跳间隔", min: 0, unit: "秒" },
+  { name: "min_intimacy_threshold", label: "今日亲密度阈值", min: 0, unit: "点", help: "0 表示不限制" },
 ];
-const OVERRIDE_LISTS: { name: keyof Settings; label: string }[] = [
+const OVERRIDE_LISTS: { name: ListField; label: string }[] = [
   { name: "whitelist", label: "白名单（主播 uid，逗号分隔）" },
   { name: "blacklist", label: "黑名单（主播 uid，逗号分隔）" },
 ];
 
-type OverrideFormValues = Record<string, number | boolean | string>;
+const FIELD_LABELS: Record<string, string> = {
+  danmaku_mode: "弹幕模式",
+  like_mode: "点赞模式",
+  watch_mode: "观看模式",
+  danmaku_times: "弹幕时刻",
+  like_times: "点赞时刻",
+  watch_times: "观看时刻",
+  like_cd: "点赞间隔",
+  danmaku_cd: "弹幕间隔",
+  danmaku_count: "单轮弹幕",
+  danmaku_total: "弹幕上限",
+  watchinglive_cd: "心跳间隔",
+  min_intimacy_threshold: "亲密度阈值",
+  whitelist: "白名单",
+  blacklist: "黑名单",
+  interval: "轮询间隔",
+};
 
-// 名单与时刻以逗号文本编辑，提交时转为数组
 function joinList(list: (string | number)[]): string {
   return list.join(",");
 }
@@ -76,166 +101,356 @@ function splitTimes(text: string): string[] {
   return text
     .split(/[,，\s]+/)
     .filter(Boolean)
-    .filter((t) => /^\d{1,2}:\d{2}$/.test(t));
+    .map((t) => (t.length === 4 ? `0${t}` : t))
+    .filter((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t))
+    .sort();
 }
 
-function buildOverrides(values: OverrideFormValues): Partial<Settings> {
-  const overrides: Record<string, unknown> = {};
-  for (const field of OVERRIDE_NUMBERS) {
-    if (values[`${field.name}_own`]) overrides[field.name] = values[field.name];
-  }
-  for (const field of OVERRIDE_LISTS) {
-    if (values[`${field.name}_own`]) {
-      overrides[field.name] = splitIds(String(values[`${field.name}_text`] ?? ""));
-    }
-  }
-  return overrides as Partial<Settings>;
+function toFormValues(settings: Settings): FormValues {
+  return { ...settings };
 }
 
-function OverrideNumberItem({ name, label, min }: OverrideField) {
-  const own = Form.useWatch(`${name}_own`) as boolean | undefined;
+function toSettings(values: FormValues): Settings {
+  return {
+    ...values,
+    danmaku_times: [...values.danmaku_times].map(normalizeTime).filter(Boolean).sort(),
+    like_times: [...values.like_times].map(normalizeTime).filter(Boolean).sort(),
+    watch_times: [...values.watch_times].map(normalizeTime).filter(Boolean).sort(),
+  };
+}
+
+// 接受 H:MM 与 HH:MM，其余格式丢弃
+function normalizeTime(t: string): string {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(t.trim());
+  if (!m) return "";
+  const h = Number(m[1]);
+  if (h > 23 || Number(m[2]) > 59) return "";
+  return `${String(h).padStart(2, "0")}:${m[2]}`;
+}
+
+function sameList(a: (string | number)[], b: (string | number)[], key: string): boolean {
+  if (key === "whitelist" || key === "blacklist") return joinList([...a].sort()) === joinList([...b].sort());
+  return joinList(a) === joinList(b);
+}
+
+function maskKey(accessKey: string): string {
+  return accessKey.length > 8 ? `${accessKey.slice(0, 4)}****${accessKey.slice(-4)}` : "****";
+}
+
+function avatarText(name: string): string {
+  return (name || "?").slice(0, 1);
+}
+
+function changedKeys(draft: FormValues, saved: Settings): string[] {
+  const keys: (keyof Settings)[] = [
+    "danmaku_mode",
+    "like_mode",
+    "watch_mode",
+    "danmaku_times",
+    "like_times",
+    "watch_times",
+    "like_cd",
+    "danmaku_cd",
+    "danmaku_count",
+    "danmaku_total",
+    "watchinglive_cd",
+    "min_intimacy_threshold",
+    "whitelist",
+    "blacklist",
+    "interval",
+  ];
+  const current = toSettings(draft);
+  return keys.filter((key) => {
+    const a = current[key];
+    const b = saved[key];
+    if (Array.isArray(a) && Array.isArray(b)) return !sameList(a, b, key);
+    return a !== b;
+  });
+}
+
+function splitOverrideIds(text: string): number[] | null {
+  const tokens = text.split(/[,，\s]+/).filter(Boolean);
+  if (tokens.some((t) => !/^\d+$/.test(t) || Number(t) <= 0)) return null;
+  return [...new Set(tokens.map(Number))];
+}
+
+// 数字项左侧为名称与说明，右侧为控件
+function SettingRow({
+  label,
+  desc,
+  children,
+}: {
+  label: React.ReactNode;
+  desc?: React.ReactNode;
+  children: React.ReactNode;
+}) {
   return (
-    <Col xs={24} md={12}>
-      <Form.Item label={label} style={{ marginBottom: 8 }}>
-        <Space>
-          <Form.Item name={`${name}_own`} valuePropName="checked" noStyle>
-            <Checkbox>单独设置</Checkbox>
-          </Form.Item>
-          <Form.Item name={name} noStyle>
-            <InputNumber min={min} disabled={!own} style={{ width: 160 }} />
-          </Form.Item>
-        </Space>
-      </Form.Item>
-    </Col>
+    <Flex align="flex-start" justify="space-between" gap={24} wrap style={{ padding: "14px 0" }}>
+      <Flex vertical gap={4} style={{ minWidth: 200, flex: 1 }}>
+        <Typography.Text strong>{label}</Typography.Text>
+        {desc ? (
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            {desc}
+          </Typography.Text>
+        ) : null}
+      </Flex>
+      <Flex align="center" gap={8} wrap style={{ flexShrink: 0 }}>
+        {children}
+      </Flex>
+    </Flex>
   );
 }
 
-// 单个任务的触发模式选择；定时模式下展开该任务的触发时刻输入
-function TaskModeItem({ task, label }: { task: "danmaku" | "like" | "watch"; label: string }) {
+function PanelHead({ title, extra }: { title: string; extra?: React.ReactNode }) {
+  return (
+    <Flex align="center" gap={8} style={{ padding: "12px 16px", background: "var(--ant-color-fill-quaternary)" }}>
+      <Typography.Text strong>{title}</Typography.Text>
+      {extra ? <span style={{ marginLeft: "auto" }}>{extra}</span> : null}
+    </Flex>
+  );
+}
+
+function Panel({ title, extra, children }: { title: string; extra?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div style={{ border: "1px solid var(--ant-color-border-secondary)", borderRadius: 8, overflow: "hidden" }}>
+      <PanelHead title={title} extra={extra} />
+      <Flex vertical style={{ padding: "0 16px" }}>
+        {children}
+      </Flex>
+    </div>
+  );
+}
+
+// 定时模式下在卡片内展开时刻输入
+function ModeCard({ task, label, sub }: { task: TaskKey; label: string; sub: string }) {
   const mode = Form.useWatch(`${task}_mode`) as TaskMode | undefined;
   return (
-    <Col xs={24} md={8}>
-      <Form.Item label={`${label}触发模式`} name={`${task}_mode`} rules={[{ required: true }]}>
-        <Select options={TASK_MODE_OPTIONS} />
+    <div
+      style={{
+        border: "1px solid var(--ant-color-border-secondary)",
+        borderRadius: 8,
+        padding: 16,
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+      }}
+    >
+      <Flex align="center" gap={10} wrap>
+        <Typography.Text strong>{label}任务</Typography.Text>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {sub}
+        </Typography.Text>
+      </Flex>
+      <Form.Item name={`${task}_mode`} noStyle>
+        <Segmented options={TASK_MODE_OPTIONS} block />
       </Form.Item>
-      {mode === "scheduled" && (
+      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        {mode ? MODE_DESC[mode] : ""}
+      </Typography.Text>
+      {mode === "scheduled" ? (
         <Form.Item
-          name={`${task}_times_text`}
-          label={`${label}触发时刻（HH:MM，逗号分隔）`}
-          rules={[{ required: true, message: "定时模式至少填写一个时刻" }]}
+          name={`${task}_times`}
+          style={{ marginBottom: 0 }}
+          rules={[
+            { required: true, message: "定时模式至少填写一个时刻" },
+            {
+              validator: (_, value: string[]) => {
+                if ((value ?? []).every((t) => normalizeTime(t))) return Promise.resolve();
+                return Promise.reject(new Error("时刻格式应为 HH:MM"));
+              },
+            },
+          ]}
         >
-          <Input placeholder="04:00, 10:00" />
+          <Select
+            mode="tags"
+            placeholder="输入时刻后回车"
+            tokenSeparators={[",", "，", " "]}
+            open={false}
+            suffixIcon={null}
+            style={{ width: "100%" }}
+          />
         </Form.Item>
-      )}
-    </Col>
+      ) : null}
+    </div>
   );
 }
 
-function OverrideListItem({ name, label }: { name: keyof Settings; label: string }) {
-  const own = Form.useWatch(`${name}_own`) as boolean | undefined;
+function NumField({ name, min, unit }: { name: keyof Settings; min: number; unit?: string }) {
   return (
-    <Form.Item label={label} style={{ marginBottom: 8 }}>
-      <Space orientation="vertical" style={{ width: "100%" }}>
-        <Form.Item name={`${name}_own`} valuePropName="checked" noStyle>
-          <Checkbox>单独设置</Checkbox>
-        </Form.Item>
-        <Form.Item name={`${name}_text`} noStyle>
-          <Input disabled={!own} placeholder="空 = 不启用" />
-        </Form.Item>
-      </Space>
+    <Form.Item name={name} noStyle rules={[{ required: true, message: "请填写数值" }]}>
+      <InputNumber min={min} addonAfter={unit} style={{ width: 160 }} />
     </Form.Item>
   );
 }
 
+// 覆盖项左侧为「单独设置」开关，右侧为值；未勾选时只读展示全局值
+type OverrideCommon = { own: boolean; setOwn: (own: boolean) => void };
+
+function OverrideItem({ label, own, setOwn, children }: OverrideCommon & { label: string; children: React.ReactNode }) {
+  return (
+    <Flex align="center" justify="space-between" gap={16} style={{ padding: "10px 0", borderBottom: "1px solid var(--ant-color-border-secondary)" }}>
+      <Checkbox checked={own} onChange={(e) => setOwn(e.target.checked)}>
+        {label}
+      </Checkbox>
+      {children}
+    </Flex>
+  );
+}
+
+function OverrideNumberItem({ name, label, min, unit, help }: OverrideField) {
+  const formInstance = Form.useFormInstance();
+  const own = Form.useWatch(`${String(name)}_own`) as boolean | undefined;
+  const value = Form.useWatch(name) as number | undefined;
+  return (
+    <OverrideItem label={label} own={!!own} setOwn={(v) => formInstance.setFieldValue(`${String(name)}_own`, v)}>
+      <Tooltip title={own ? help : undefined}>
+        <InputNumber
+          value={value}
+          min={min}
+          addonAfter={unit}
+          style={{ width: 160 }}
+          disabled={!own}
+          onChange={(v) => formInstance.setFieldValue(name, typeof v === "number" ? v : min)}
+        />
+      </Tooltip>
+    </OverrideItem>
+  );
+}
+
+function OverrideListItem({ name, label }: { name: ListField; label: string }) {
+  const formInstance = Form.useFormInstance();
+  const own = Form.useWatch(`${name}_own`) as boolean | undefined;
+  const text = Form.useWatch(`${name}_text`) as string | undefined;
+  return (
+    <OverrideItem label={label} own={!!own} setOwn={(v) => formInstance.setFieldValue(`${name}_own`, v)}>
+      <Input
+        value={text}
+        style={{ width: 260 }}
+        disabled={!own}
+        placeholder="空 = 不启用"
+        onChange={(e) => formInstance.setFieldValue(`${name}_text`, e.target.value)}
+      />
+    </OverrideItem>
+  );
+}
+
 export default function SettingsPage() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const [form] = Form.useForm<FormValues>();
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [settings, setSettings] = useState<Settings | null>(null);
+  const [saved, setSaved] = useState<Settings | null>(null);
   const [addForm] = Form.useForm<{ access_key: string }>();
-  const [overrideForm] = Form.useForm<OverrideFormValues>();
+  const [overrideForm] = Form.useForm();
   const [overrideTarget, setOverrideTarget] = useState<Account | null>(null);
   const [testing, setTesting] = useState(false);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [draft, setDraft] = useState<FormValues | null>(null);
+  const [likeCdBeforeOff, setLikeCdBeforeOff] = useState<number>(2);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
 
   const load = useCallback(async () => {
     const [data, accountList] = await Promise.all([
       api<Settings>("/api/settings"),
       api<Account[]>("/api/accounts"),
     ]);
-    form.setFieldsValue({
-      ...data,
-      whitelist_text: joinList(data.whitelist),
-      blacklist_text: joinList(data.blacklist),
-      danmaku_times_text: joinList(data.danmaku_times),
-      like_times_text: joinList(data.like_times),
-      watch_times_text: joinList(data.watch_times),
-    });
-    setSettings(data);
+    const values = toFormValues(data);
+    form.setFieldsValue(values);
+    setSaved(data);
+    setDraft(values);
     setAccounts(accountList);
   }, [form]);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    load().catch((e: unknown) => message.error(`加载失败: ${e}`));
+  }, [load, message]);
 
-  const save = async (values: FormValues) => {
-    const {
-      whitelist_text,
-      blacklist_text,
-      danmaku_times_text,
-      like_times_text,
-      watch_times_text,
-      ...rest
-    } = values;
-    const payload: Settings = {
-      ...rest,
-      whitelist: splitIds(whitelist_text ?? ""),
-      blacklist: splitIds(blacklist_text ?? ""),
-      danmaku_times: splitTimes(danmaku_times_text ?? ""),
-      like_times: splitTimes(like_times_text ?? ""),
-      watch_times: splitTimes(watch_times_text ?? ""),
-    };
+  const dirtyKeys = useMemo(() => (draft && saved ? changedKeys(draft, saved) : []), [draft, saved]);
+
+  // 自动保存与手动保存共用：提交当前表单值，成功后以返回值回填表单
+  const save = async (silent = false) => {
+    if (saving) return;
     try {
-      const saved = await api<Settings>("/api/settings", {
+      await form.validateFields();
+    } catch {
+      if (!silent) message.error("部分配置未通过校验，请检查标红项");
+      return;
+    }
+    setSaving(true);
+    setSaveError(false);
+    try {
+      // validateFields 只返回已挂载的字段，未展开的定时时刻需从完整表单值中取回
+      const values = form.getFieldsValue(true) as FormValues;
+      const result = await api<Settings>("/api/settings", {
         method: "PUT",
-        body: JSON.stringify(payload),
+        body: JSON.stringify(toSettings(values)),
       });
-      setSettings(saved);
-      message.success("配置已保存");
+      const next = toFormValues(result);
+      form.setFieldsValue(next);
+      setSaved(result);
+      setDraft(next);
+      if (!silent) message.success("配置已保存");
     } catch (e) {
+      setSaveError(true);
       message.error(`保存失败: ${e}`);
+    } finally {
+      setSaving(false);
     }
   };
 
-  const testKey = async (access_key: string): Promise<{ uid: number; name: string } | null> => {
+  // 失焦即保存：上下箭头、滚动等调节不会触发值变化事件，因此以失焦时的实际表单值为准
+  const autosave = () => syncDraft();
+
+  const discard = () => {
+    if (!saved) return;
+    const values = toFormValues(saved);
+    form.setFieldsValue(values);
+    setDraft(values);
+    setSaveError(false);
+    message.info("已放弃未保存的修改");
+  };
+
+  // 值变化时刷新未保存数量；分段控制器与开关没有失焦事件，改动后直接保存
+  const syncDraft = () => {
+    if (!saved) return;
+    const values = form.getFieldsValue(true) as FormValues;
+    setDraft(values);
+    if (changedKeys(values, saved).length > 0) save(true);
+  };
+
+  const testKey = async (accessKey: string) => {
     setTesting(true);
     try {
       const result = await api<{ uid: number; name: string }>("/api/accounts/test", {
         method: "POST",
-        body: JSON.stringify({ access_key }),
+        body: JSON.stringify({ access_key: accessKey.trim() }),
       });
       message.success(`access_key 可用：${result.name}（uid ${result.uid}）`);
-      return result;
+      return true;
     } catch (e) {
       message.error(`access_key 不可用: ${e}`);
-      return null;
+      return false;
     } finally {
       setTesting(false);
     }
   };
 
-  const addAccount = async (values: { access_key: string }) => {
+  const addAccount = async () => {
+    const accessKey = (addForm.getFieldValue("access_key") ?? "").trim();
+    if (!accessKey) {
+      message.error("请输入 access_key");
+      return;
+    }
     setAdding(true);
     try {
       const account = await api<Account>("/api/accounts", {
         method: "POST",
-        body: JSON.stringify({ access_key: values.access_key.trim() }),
+        body: JSON.stringify({ access_key: accessKey }),
       });
       message.success(`已添加 ${account.name}`);
       addForm.resetFields();
-      load();
+      await load();
     } catch (e) {
       message.error(`添加失败: ${e}`);
     } finally {
@@ -262,21 +477,12 @@ export default function SettingsPage() {
     runAccountAction(
       account,
       "enabled",
-      () =>
-        api(`/api/accounts/${account.uid}`, {
-          method: "PATCH",
-          body: JSON.stringify({ enabled }),
-        }),
+      () => api(`/api/accounts/${account.uid}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
       enabled ? `已启用 ${account.name}` : `已停用 ${account.name}`
     );
 
   const testAccount = (account: Account) =>
-    runAccountAction(
-      account,
-      "test",
-      () => api(`/api/accounts/${account.uid}/test`, { method: "POST" }),
-      `${account.name} 校验通过`
-    );
+    runAccountAction(account, "test", () => api(`/api/accounts/${account.uid}/test`, { method: "POST" }), `${account.name} 校验通过`);
 
   const runTasks = (account: Account) =>
     runAccountAction(
@@ -291,39 +497,48 @@ export default function SettingsPage() {
     );
 
   const removeAccount = (account: Account) =>
-    runAccountAction(
-      account,
-      "remove",
-      () => api(`/api/accounts/${account.uid}`, { method: "DELETE" }),
-      `已删除 ${account.name}`
-    );
+    runAccountAction(account, "remove", () => api(`/api/accounts/${account.uid}`, { method: "DELETE" }), `已删除 ${account.name}`);
 
   const openOverrides = (account: Account) => {
-    if (!settings) return;
+    if (!saved) return;
     setOverrideTarget(account);
-    const values: OverrideFormValues = {};
+    const values: Record<string, number | boolean | string> = {};
     const overrides = account.overrides ?? {};
     for (const field of OVERRIDE_NUMBERS) {
       values[`${field.name}_own`] = field.name in overrides;
-      values[field.name] = Number(overrides[field.name] ?? settings[field.name]);
+      values[field.name] = Number(overrides[field.name] ?? saved[field.name]);
     }
     for (const field of OVERRIDE_LISTS) {
       values[`${field.name}_own`] = field.name in overrides;
-      const list = (overrides[field.name] ?? settings[field.name]) as number[];
+      const list = (overrides[field.name] ?? saved[field.name]) as number[];
       values[`${field.name}_text`] = joinList(list);
     }
     overrideForm.setFieldsValue(values);
   };
 
-  const saveOverrides = async (values: OverrideFormValues) => {
+  const saveOverrides = async () => {
     if (!overrideTarget) return;
+    const values = (await overrideForm.validateFields()) as Record<string, number | boolean | string>;
+    const overrides: Record<string, unknown> = {};
+    for (const field of OVERRIDE_NUMBERS) {
+      if (values[`${field.name}_own`]) overrides[field.name] = values[field.name];
+    }
+    for (const field of OVERRIDE_LISTS) {
+      if (!values[`${field.name}_own`]) continue;
+      const ids = splitOverrideIds(String(values[`${field.name}_text`] ?? ""));
+      if (!ids) {
+        message.error(`${field.label}格式有误`);
+        return;
+      }
+      overrides[field.name] = ids;
+    }
     await runAccountAction(
       overrideTarget,
       "override",
       () =>
         api(`/api/accounts/${overrideTarget.uid}`, {
           method: "PATCH",
-          body: JSON.stringify({ overrides: buildOverrides(values) }),
+          body: JSON.stringify({ overrides }),
         }),
       `已保存 ${overrideTarget.name} 的单独配置`
     );
@@ -352,18 +567,36 @@ export default function SettingsPage() {
       title: "账号",
       key: "account",
       render: (_: unknown, record: Account) => (
-        <Space orientation="vertical" size={0}>
-          <Typography.Text strong>{record.name || "未获取昵称"}</Typography.Text>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            uid {record.uid || "-"}
-          </Typography.Text>
-        </Space>
+        <Flex align="center" gap={10}>
+          <span
+            style={{
+              width: 28,
+              height: 28,
+              borderRadius: "50%",
+              display: "grid",
+              placeItems: "center",
+              flexShrink: 0,
+              fontSize: 12,
+              fontWeight: 600,
+              background: record.enabled ? "var(--ant-color-primary)" : "var(--ant-color-fill-secondary)",
+              color: record.enabled ? "#fff" : "var(--ant-color-text-secondary)",
+            }}
+          >
+            {avatarText(record.name)}
+          </span>
+          <Flex vertical gap={0}>
+            <Typography.Text strong>{record.name || "未获取昵称"}</Typography.Text>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              uid {record.uid || "-"}
+            </Typography.Text>
+          </Flex>
+        </Flex>
       ),
     },
     {
       title: "access_key",
       dataIndex: "access_key",
-      render: (value: string) => <Typography.Text code>{value}</Typography.Text>,
+      render: (value: string) => <Typography.Text code>{maskKey(value)}</Typography.Text>,
     },
     {
       title: "牌子数",
@@ -378,7 +611,7 @@ export default function SettingsPage() {
       align: "center",
       render: (_: unknown, record: Account) =>
         Object.keys(record.overrides ?? {}).length > 0 ? (
-          <Typography.Text mark>已覆盖</Typography.Text>
+          <Tag color="processing">已覆盖 {Object.keys(record.overrides ?? {}).length} 项</Tag>
         ) : (
           <Typography.Text type="secondary">跟随全局</Typography.Text>
         ),
@@ -386,49 +619,29 @@ export default function SettingsPage() {
     {
       title: "启用",
       key: "enabled",
-      width: 90,
+      width: 80,
       align: "center",
       render: (_: unknown, record: Account) => (
-        <Switch
-          size="small"
-          checked={record.enabled}
-          loading={isBusy(record, "enabled")}
-          onChange={(checked) => toggleEnabled(record, checked)}
-        />
+        <Switch size="small" checked={record.enabled} loading={isBusy(record, "enabled")} onChange={(checked) => toggleEnabled(record, checked)} />
       ),
     },
     {
       title: "操作",
       key: "actions",
-      width: 280,
+      width: 230,
       render: (_: unknown, record: Account) => (
-        <Space size={4} wrap>
-          <Button
-            size="small"
-            loading={isBusy(record, "test")}
-            onClick={() => testAccount(record)}
-          >
+        <Space size={0}>
+          <Button size="small" type="link" loading={isBusy(record, "test")} onClick={() => testAccount(record)}>
             测试
           </Button>
-          <Button
-            size="small"
-            type="primary"
-            ghost
-            disabled={!record.enabled}
-            loading={isBusy(record, "run")}
-            onClick={() => runTasks(record)}
-          >
-            执行任务
+          <Button size="small" type="link" loading={isBusy(record, "run")} disabled={!record.enabled} onClick={() => runTasks(record)}>
+            执行
           </Button>
-          <Button size="small" onClick={() => openOverrides(record)}>
-            单独配置
+          <Button size="small" type="link" onClick={() => openOverrides(record)}>
+            配置
           </Button>
-          <Popconfirm
-            title="删除账号"
-            description={`确认删除 ${record.name || record.uid}？`}
-            onConfirm={() => removeAccount(record)}
-          >
-            <Button size="small" danger loading={isBusy(record, "remove")}>
+          <Popconfirm title="删除账号" description={`确认删除 ${record.name || record.uid}？`} onConfirm={() => removeAccount(record)}>
+            <Button size="small" type="link" danger loading={isBusy(record, "remove")}>
               删除
             </Button>
           </Popconfirm>
@@ -439,133 +652,223 @@ export default function SettingsPage() {
 
   return (
     <Flex vertical gap={16}>
-      <Card title="任务配置">
-        <Form form={form} layout="vertical" onFinish={save}>
-          <Row gutter={24}>
-            <Col xs={24} md={6}>
-              <Form.Item
-                name="like_cd"
-                label="点赞间隔秒（-1 关闭，每个开播房间每天上报 1 次）"
-                rules={[{ required: true }]}
-              >
-                <InputNumber min={-1} style={{ width: "100%" }} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={6}>
-              <Form.Item name="danmaku_cd" label="弹幕间隔秒" rules={[{ required: true }]}>
-                <InputNumber min={0} style={{ width: "100%" }} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={6}>
-              <Form.Item
-                name="danmaku_count"
-                label="弹幕单轮条数（0 关闭）"
-                rules={[{ required: true }]}
-              >
-                <InputNumber min={0} style={{ width: "100%" }} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={6}>
-              <Form.Item name="danmaku_total" label="弹幕每日上限" rules={[{ required: true }]}>
-                <InputNumber min={0} style={{ width: "100%" }} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={6}>
-              <Form.Item name="watchinglive_cd" label="观看心跳间隔秒" rules={[{ required: true }]}>
-                <InputNumber min={0} style={{ width: "100%" }} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={6}>
-              <Form.Item
-                name="min_intimacy_threshold"
-                label="今日亲密度阈值（达标跳过，0 全做）"
-                rules={[{ required: true }]}
-              >
-                <InputNumber min={0} style={{ width: "100%" }} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={6}>
-              <Form.Item name="interval" label="状态刷新间隔秒" rules={[{ required: true }]}>
-                <InputNumber min={10} style={{ width: "100%" }} />
-              </Form.Item>
-            </Col>
-          </Row>
-          <Row gutter={24}>
-            {TASK_MODE_FIELDS.map((field) => (
-              <TaskModeItem key={field.task} {...field} />
-            ))}
-          </Row>
-          <Form.Item
-            name="whitelist_text"
-            label="白名单（主播 uid，逗号分隔，非空时只做名单内）"
-          >
-            <Input placeholder="空 = 全部执行" />
-          </Form.Item>
-          <Form.Item name="blacklist_text" label="黑名单（主播 uid，逗号分隔）">
-            <Input />
-          </Form.Item>
-          <Button type="primary" htmlType="submit">
+      <Flex justify="space-between" align="center" gap={12} wrap>
+        <Typography.Title level={4} style={{ margin: 0 }}>
+          设置
+        </Typography.Title>
+        <Flex align="center" gap={8} wrap>
+          {saving ? (
+            <Typography.Text type="secondary">保存中…</Typography.Text>
+          ) : saveError ? (
+            <Typography.Text type="danger">保存失败</Typography.Text>
+          ) : dirtyKeys.length > 0 ? (
+            <Tag color="warning">{dirtyKeys.length} 项未保存</Tag>
+          ) : saved ? (
+            <Typography.Text type="secondary">已保存</Typography.Text>
+          ) : null}
+          <Button disabled={dirtyKeys.length === 0} onClick={discard}>
+            放弃
+          </Button>
+          <Button type="primary" loading={saving} disabled={dirtyKeys.length === 0} onClick={() => save(false)}>
             保存
           </Button>
+        </Flex>
+      </Flex>
+
+      <Card title="任务触发模式" extra={<Typography.Text type="secondary">仅全局生效，手动执行不受模式限制</Typography.Text>} styles={{ body: { paddingTop: 0 } }}>
+        <Form form={form} layout="vertical" onValuesChange={syncDraft} onBlur={autosave}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16 }}>
+            {TASK_MODE_FIELDS.map((field) => (
+              <ModeCard key={field.task} {...field} />
+            ))}
+          </div>
+
+          <div style={{ height: 24 }} />
+
+          <Panel title="执行参数" extra={<Typography.Text type="secondary">支持按账号覆盖</Typography.Text>}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 16, padding: "16px 0" }}>
+              <Panel title="弹幕参数" extra={<Tag>未开播时执行</Tag>}>
+                <SettingRow label="弹幕发送间隔" desc="同一房间内连续发送的间隔">
+                  <NumField name="danmaku_cd" min={0} unit="秒" />
+                </SettingRow>
+                <SettingRow
+                  label={
+                    <Space size={6}>
+                      单轮发送条数
+                      <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.danmaku_count !== cur.danmaku_count}>
+                        {({ getFieldValue }) => (getFieldValue("danmaku_count") === 0 ? <Tag color="warning">已关闭</Tag> : null)}
+                      </Form.Item>
+                    </Space>
+                  }
+                  desc="每轮每个房间发送条数，0 表示关闭"
+                >
+                  <NumField name="danmaku_count" min={0} unit="条" />
+                </SettingRow>
+                <SettingRow
+                  label="每日弹幕上限"
+                  desc="每个房间每天最多发送条数，与任务面板上限取小，0 表示关闭"
+                >
+                  <NumField name="danmaku_total" min={0} unit="条" />
+                </SettingRow>
+              </Panel>
+
+              <Panel title="点赞与观看参数" extra={<Tag>开播中执行</Tag>}>
+                <SettingRow label="启用点赞" desc="每个开播房间每天上报 1 次">
+                  <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.like_cd !== cur.like_cd}>
+                    {({ getFieldValue }) => (
+                      <Flex align="center" gap={8}>
+                        {getFieldValue("like_cd") === -1 ? <Tag color="warning">已关闭</Tag> : null}
+                        <Switch
+                          checked={getFieldValue("like_cd") !== -1}
+                          onChange={(checked) => {
+                            const current = Number(form.getFieldValue("like_cd"));
+                            if (checked) {
+                              form.setFieldValue("like_cd", likeCdBeforeOff >= 0 ? likeCdBeforeOff : 2);
+                            } else {
+                              if (current >= 0) setLikeCdBeforeOff(current);
+                              form.setFieldValue("like_cd", -1);
+                            }
+                            syncDraft();
+                          }}
+                        />
+                      </Flex>
+                    )}
+                  </Form.Item>
+                </SettingRow>
+                <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.like_cd !== cur.like_cd}>
+                  {({ getFieldValue }) => (
+                    <SettingRow label="点赞间隔" desc={getFieldValue("like_cd") === -1 ? "启用点赞后可编辑" : undefined}>
+                      <Form.Item name="like_cd" noStyle rules={[{ required: true, message: "请填写数值" }]}>
+                        <InputNumber min={-1} addonAfter="秒" style={{ width: 160 }} disabled={getFieldValue("like_cd") === -1} />
+                      </Form.Item>
+                    </SettingRow>
+                  )}
+                </Form.Item>
+                <SettingRow label="观看心跳间隔" desc="每轮心跳的等待时间">
+                  <NumField name="watchinglive_cd" min={0} unit="秒" />
+                </SettingRow>
+              </Panel>
+            </div>
+          </Panel>
+
+          <div id="filterBody">
+          <Panel title="过滤与轮询">
+            <SettingRow label="今日亲密度阈值" desc="达标后跳过该牌子，0 表示不限制">
+              <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.min_intimacy_threshold !== cur.min_intimacy_threshold}>
+                {({ getFieldValue }) => (
+                  <Flex align="center" gap={12}>
+                    <Slider
+                      min={0}
+                      max={30}
+                      value={Math.min(30, Math.max(0, Number(getFieldValue("min_intimacy_threshold")) || 0))}
+                      onChange={(value) => {
+                        form.setFieldValue("min_intimacy_threshold", value ?? 0);
+                        syncDraft();
+                      }}
+                      style={{ width: 160, margin: "0" }}
+                    />
+                    <NumField name="min_intimacy_threshold" min={0} unit="点" />
+                  </Flex>
+                )}
+              </Form.Item>
+            </SettingRow>
+            <SettingRow label="白名单" desc="非空时只做名单内主播">
+              <Form.Item
+                name="whitelist"
+                noStyle
+                rules={[{ validator: (_, v: string[]) => ((v ?? []).every((t) => /^\d+$/.test(t)) ? Promise.resolve() : Promise.reject(new Error("请输入数字 uid"))) }]}
+              >
+                <Select
+                  mode="tags"
+                  placeholder="输入主播 UID，回车确认"
+                  tokenSeparators={[",", "，", " "]}
+                  open={false}
+                  suffixIcon={null}
+                  style={{ width: 420, maxWidth: "100%" }}
+                />
+              </Form.Item>
+            </SettingRow>
+            <SettingRow label="黑名单" desc="名单内主播一律跳过">
+              <Form.Item
+                name="blacklist"
+                noStyle
+                rules={[{ validator: (_, v: string[]) => ((v ?? []).every((t) => /^\d+$/.test(t)) ? Promise.resolve() : Promise.reject(new Error("请输入数字 uid"))) }]}
+              >
+                <Select
+                  mode="tags"
+                  placeholder="输入主播 UID，回车确认"
+                  tokenSeparators={[",", "，", " "]}
+                  open={false}
+                  suffixIcon={null}
+                  style={{ width: 420, maxWidth: "100%" }}
+                />
+              </Form.Item>
+            </SettingRow>
+            <SettingRow label="轮询间隔" desc="最小 10 秒，定时任务按此周期检查">
+              <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.interval !== cur.interval}>
+                {({ getFieldValue }) => (
+                  <Flex align="center" gap={12}>
+                    <Segmented
+                      size="small"
+                      options={[
+                        { label: "60s", value: 60 },
+                        { label: "120s", value: 120 },
+                        { label: "300s", value: 300 },
+                      ]}
+                      value={getFieldValue("interval")}
+                      onChange={(value) => {
+                        form.setFieldValue("interval", value);
+                        syncDraft();
+                      }}
+                    />
+                    <NumField name="interval" min={10} unit="秒" />
+                  </Flex>
+                )}
+              </Form.Item>
+            </SettingRow>
+          </Panel>
+          </div>
         </Form>
       </Card>
 
-      <Card
-        title="账号"
-        extra={
-          <Typography.Text type="secondary">
-            添加后自动获取昵称与 uid；停用后不参与调度与手动执行
-          </Typography.Text>
-        }
-      >
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginBottom: 16 }}
-          message="access_key 仅用于请求 B 站接口，列表中只显示脱敏值"
-        />
-        <Table
-          size="small"
+      <Card title="账号管理" extra={<Typography.Text type="secondary">账号操作即时生效</Typography.Text>} styles={{ body: { paddingTop: 0 } }}>
+        <Table<Account>
           rowKey="uid"
-          columns={accountColumns}
-          dataSource={accounts}
-          pagination={false}
-          locale={{ emptyText: "暂无账号，请在下方添加" }}
-        />
-        <Typography.Title level={5} style={{ marginTop: 24 }}>
-          添加账号
-        </Typography.Title>
-        <Form form={addForm} layout="vertical" onFinish={addAccount}>
-          <Row gutter={24}>
-            <Col xs={24} md={12}>
-              <Form.Item
-                name="access_key"
-                label="access_key"
-                rules={[{ required: true, message: "请输入 access_key" }]}
-              >
-                <Input.Password placeholder="登录后获取的 access_key" />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={6}>
-              <Form.Item label=" ">
-                <Button
-                  block
-                  loading={testing}
-                  onClick={() => testKey((addForm.getFieldValue("access_key") ?? "").trim())}
-                >
-                  测试可用性
-                </Button>
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={6}>
-              <Form.Item label=" ">
-                <Button type="primary" htmlType="submit" block loading={adding}>
-                  添加
-                </Button>
-              </Form.Item>
-            </Col>
-          </Row>
-        </Form>
+              size="small"
+              columns={accountColumns}
+              dataSource={accounts}
+              pagination={false}
+              locale={{ emptyText: "暂无账号" }}
+              summary={() => (
+                <Table.Summary.Row>
+                  <Table.Summary.Cell index={0}>
+                    <Typography.Text type="secondary">添加账号</Typography.Text>
+                  </Table.Summary.Cell>
+                  <Table.Summary.Cell index={1} colSpan={4}>
+                    <Form form={addForm} component={false}>
+                      <Form.Item name="access_key" noStyle rules={[{ required: true, message: "请输入 access_key" }]}>
+                        <Input.Password placeholder="access_key" autoComplete="off" onPressEnter={addAccount} />
+                      </Form.Item>
+                    </Form>
+                  </Table.Summary.Cell>
+                  <Table.Summary.Cell index={5} align="right">
+                    <Space size={0}>
+                      <Button
+                        size="small"
+                        type="link"
+                        loading={testing}
+                        onClick={() => testKey((addForm.getFieldValue("access_key") ?? "").trim())}
+                      >
+                        测试
+                      </Button>
+                      <Button size="small" type="link" loading={adding} onClick={addAccount}>
+                        添加
+                      </Button>
+                    </Space>
+                  </Table.Summary.Cell>
+                </Table.Summary.Row>
+              )}
+            />
       </Card>
 
       <Drawer
@@ -575,43 +878,34 @@ export default function SettingsPage() {
         width={560}
         destroyOnHidden
         extra={
-          <Popconfirm
-            title="恢复跟随全局"
-            description="清除该账号的全部单独配置？"
-            onConfirm={clearOverrides}
-          >
+          <Popconfirm title="恢复跟随全局" description="清除该账号的全部单独配置？" onConfirm={clearOverrides}>
             <Button size="small" disabled={!overrideTarget || Object.keys(overrideTarget.overrides ?? {}).length === 0}>
-              清除覆盖
+              恢复默认
             </Button>
           </Popconfirm>
         }
       >
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginBottom: 16 }}
-          message="勾选“单独设置”的项按此处值执行，未勾选的项跟随全局配置"
-        />
-        <Form form={overrideForm} layout="vertical" onFinish={saveOverrides}>
-          <Row gutter={16}>
+        <Flex vertical gap={12}>
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            勾选后按账号值执行，未勾选的项跟随全局。触发模式、定时时刻与轮询间隔不支持按账号覆盖。
+          </Typography.Text>
+          <Form form={overrideForm} layout="vertical" onFinish={saveOverrides}>
             {OVERRIDE_NUMBERS.map((field) => (
               <OverrideNumberItem key={field.name} {...field} />
             ))}
-          </Row>
-          {OVERRIDE_LISTS.map((field) => (
-            <OverrideListItem key={field.name} {...field} />
-          ))}
-          <Space style={{ marginTop: 8 }}>
-            <Button
-              type="primary"
-              htmlType="submit"
-              loading={overrideTarget ? isBusy(overrideTarget, "override") : false}
-            >
-              保存
-            </Button>
-            <Button onClick={() => setOverrideTarget(null)}>取消</Button>
-          </Space>
-        </Form>
+            {OVERRIDE_LISTS.map((field) => (
+              <OverrideListItem key={field.name} {...field} />
+            ))}
+            <Form.Item style={{ marginBottom: 0 }}>
+              <Flex justify="flex-end" gap={8}>
+                <Button onClick={() => setOverrideTarget(null)}>取消</Button>
+                <Button type="primary" htmlType="submit">
+                  保存
+                </Button>
+              </Flex>
+            </Form.Item>
+          </Form>
+        </Flex>
       </Drawer>
     </Flex>
   );
