@@ -24,7 +24,7 @@ import {
   Tooltip,
   Typography,
 } from "antd";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnsType } from "antd/es/table";
 
 type ListField = "whitelist" | "blacklist";
@@ -36,6 +36,16 @@ type FormValues = Omit<Settings, TimesField> & Record<TimesField, string[]>;
 type TaskKey = "danmaku" | "like" | "watch";
 
 type OverrideField = { name: keyof Settings; label: string; min: number; unit?: string; help?: string };
+
+// 添加账号的草稿行只存在于前端，保存成功后由服务端返回的账号替代
+type DraftRow = Account & { draftId: number };
+type AccountRow = Account | DraftRow;
+
+const DRAFTS_SUBMIT = "drafts:submit";
+const draftField = (draftId: number) => `draft_${draftId}`;
+const draftKey = (draftId: number) => `draft-${draftId}`;
+const isDraft = (row: AccountRow): row is DraftRow => "draftId" in row;
+const rowKey = (row: AccountRow) => (isDraft(row) ? draftKey(row.draftId) : String(row.uid));
 
 const TASK_MODE_OPTIONS: { value: TaskMode; label: string }[] = [
   { value: "manual", label: "手动" },
@@ -334,16 +344,44 @@ function OverrideListItem({ name, label }: { name: ListField; label: string }) {
   );
 }
 
+type EditableCellProps = React.HTMLAttributes<HTMLElement> & {
+  editing?: boolean;
+  name?: string;
+  onPressEnter?: () => void;
+};
+
+// 可编辑单元格：editing 时渲染表单控件，否则保留列原本的内容
+function EditableCell({ editing, name, onPressEnter, children, ...restProps }: EditableCellProps) {
+  return (
+    <td {...restProps}>
+      {editing && name ? (
+        <Form.Item name={name} rules={[{ required: true, whitespace: true, message: "请输入 access_key" }]} style={{ margin: 0 }}>
+          <Input.Password placeholder="请输入 access_key" autoComplete="off" onPressEnter={onPressEnter} />
+        </Form.Item>
+      ) : (
+        children
+      )}
+    </td>
+  );
+}
+
+// components 的引用必须保持稳定，否则表格每次渲染都会重建全部单元格
+const TABLE_COMPONENTS = { body: { cell: EditableCell } };
+
+function Dash() {
+  return <Typography.Text type="secondary">-</Typography.Text>;
+}
+
 export default function SettingsPage() {
   const { message, modal } = App.useApp();
   const [form] = Form.useForm<FormValues>();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [saved, setSaved] = useState<Settings | null>(null);
-  const [addForm] = Form.useForm<{ access_key: string }>();
+  const [draftForm] = Form.useForm<Record<string, string>>();
+  const [drafts, setDrafts] = useState<DraftRow[]>([]);
+  const draftIdRef = useRef(0);
   const [overrideForm] = Form.useForm();
   const [overrideTarget, setOverrideTarget] = useState<Account | null>(null);
-  const [testing, setTesting] = useState(false);
-  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [draft, setDraft] = useState<FormValues | null>(null);
   const [likeCdBeforeOff, setLikeCdBeforeOff] = useState<number>(2);
@@ -419,48 +457,93 @@ export default function SettingsPage() {
     if (changedKeys(values, saved).length > 0) save(true);
   };
 
-  const testKey = async (accessKey: string) => {
-    setTesting(true);
-    try {
-      const result = await api<{ uid: number; name: string }>("/api/accounts/test", {
-        method: "POST",
-        body: JSON.stringify({ access_key: accessKey.trim() }),
-      });
-      message.success(`access_key 可用：${result.name}（uid ${result.uid}）`);
-      return true;
-    } catch (e) {
-      message.error(`access_key 不可用: ${e}`);
-      return false;
-    } finally {
-      setTesting(false);
-    }
-  };
-
-  const addAccount = async () => {
-    const accessKey = (addForm.getFieldValue("access_key") ?? "").trim();
+  const testKey = async (key: string, accessKey: string) => {
     if (!accessKey) {
       message.error("请输入 access_key");
       return;
     }
-    setAdding(true);
+    setBusy(`${key}:test`);
     try {
-      const account = await api<Account>("/api/accounts", {
+      const result = await api<{ uid: number; name: string }>("/api/accounts/test", {
         method: "POST",
         body: JSON.stringify({ access_key: accessKey }),
       });
-      message.success(`已添加 ${account.name}`);
-      addForm.resetFields();
+      message.success(`access_key 可用：${result.name}（uid ${result.uid}）`);
+    } catch (e) {
+      message.error(`access_key 不可用: ${e}`);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const createAccount = async (accessKey: string) => {
+    const account = await api<Account>("/api/accounts", {
+      method: "POST",
+      body: JSON.stringify({ access_key: accessKey }),
+    });
+    message.success(`已添加 ${account.name}`);
+  };
+
+  const addDraft = () => {
+    draftIdRef.current += 1;
+    const draftId = draftIdRef.current;
+    setDrafts((prev) => [...prev, { uid: 0, name: "", access_key: "", enabled: false, overrides: {}, draftId }]);
+  };
+
+  const removeDraft = (draftId: number) => {
+    setDrafts((prev) => prev.filter((row) => row.draftId !== draftId));
+    draftForm.resetFields([draftField(draftId)]);
+  };
+
+  const draftValue = (draftId: number) => String(draftForm.getFieldValue(draftField(draftId)) ?? "").trim();
+
+  // 校验失败时单元格内已标红，这里不再弹出提示
+  const saveDraft = async (draftId: number) => {
+    let accessKey: string;
+    try {
+      accessKey = (await draftForm.validateFields([draftField(draftId)]))[draftField(draftId)].trim();
+    } catch {
+      return;
+    }
+    setBusy(`${draftKey(draftId)}:save`);
+    try {
+      await createAccount(accessKey);
+      removeDraft(draftId);
       await load();
     } catch (e) {
       message.error(`添加失败: ${e}`);
     } finally {
-      setAdding(false);
+      setBusy(null);
     }
   };
 
+  // 批量提交按行顺序请求，出错即停止，已成功的行移除、其余保留供修正后重试
+  const submitDrafts = async () => {
+    const added: number[] = [];
+    setBusy(DRAFTS_SUBMIT);
+    try {
+      for (const { draftId } of drafts) {
+        const accessKey = draftValue(draftId);
+        if (!accessKey) continue;
+        await createAccount(accessKey);
+        added.push(draftId);
+      }
+    } catch (e) {
+      message.error(`添加失败: ${e}`);
+    } finally {
+      setBusy(null);
+    }
+    if (added.length === 0) return;
+    setDrafts((prev) => prev.filter((row) => !added.includes(row.draftId)));
+    draftForm.resetFields(added.map(draftField));
+    await load();
+  };
+
+  const resetDrafts = () => draftForm.resetFields(drafts.map((row) => draftField(row.draftId)));
+
   // 账号级操作统一按 uid 加锁，避免同一行重复点击
   const runAccountAction = async (account: Account, action: string, request: () => Promise<unknown>, done: string) => {
-    const key = `${account.uid}:${action}`;
+    const key = `${rowKey(account)}:${action}`;
     setBusy(key);
     try {
       await request();
@@ -560,42 +643,48 @@ export default function SettingsPage() {
     setOverrideTarget(null);
   };
 
-  const isBusy = (account: Account, action: string) => busy === `${account.uid}:${action}`;
+  const isBusy = (key: string, action: string) => busy === `${key}:${action}`;
+  const submitting = busy === DRAFTS_SUBMIT;
 
-  const accountColumns: ColumnsType<Account> = [
+  const accountColumns: ColumnsType<AccountRow> = [
     {
       title: "账号",
       key: "account",
-      render: (_: unknown, record: Account) => (
-        <Flex align="center" gap={10}>
-          <span
-            style={{
-              width: 28,
-              height: 28,
-              borderRadius: "50%",
-              display: "grid",
-              placeItems: "center",
-              flexShrink: 0,
-              fontSize: 12,
-              fontWeight: 600,
-              background: record.enabled ? "var(--ant-color-primary)" : "var(--ant-color-fill-secondary)",
-              color: record.enabled ? "#fff" : "var(--ant-color-text-secondary)",
-            }}
-          >
-            {avatarText(record.name)}
-          </span>
-          <Flex vertical gap={0}>
-            <Typography.Text strong>{record.name || "未获取昵称"}</Typography.Text>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              uid {record.uid || "-"}
-            </Typography.Text>
+      render: (_: unknown, record: AccountRow) =>
+        isDraft(record) ? (
+          <Typography.Text type="secondary">新账号</Typography.Text>
+        ) : (
+          <Flex align="center" gap={10}>
+            <span
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: "50%",
+                display: "grid",
+                placeItems: "center",
+                flexShrink: 0,
+                fontSize: 12,
+                fontWeight: 600,
+                background: record.enabled ? "var(--ant-color-primary)" : "var(--ant-color-fill-secondary)",
+                color: record.enabled ? "#fff" : "var(--ant-color-text-secondary)",
+              }}
+            >
+              {avatarText(record.name)}
+            </span>
+            <Flex vertical gap={0}>
+              <Typography.Text strong>{record.name || "未获取昵称"}</Typography.Text>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                uid {record.uid || "-"}
+              </Typography.Text>
+            </Flex>
           </Flex>
-        </Flex>
-      ),
+        ),
     },
     {
       title: "access_key",
       dataIndex: "access_key",
+      onCell: (record: AccountRow): EditableCellProps =>
+        isDraft(record) ? { editing: true, name: draftField(record.draftId), onPressEnter: () => saveDraft(record.draftId) } : {},
       render: (value: string) => <Typography.Text code>{maskKey(value)}</Typography.Text>,
     },
     {
@@ -603,14 +692,17 @@ export default function SettingsPage() {
       dataIndex: "rooms",
       width: 90,
       align: "center",
+      render: (value: number | undefined, record: AccountRow) => (isDraft(record) ? <Dash /> : value),
     },
     {
       title: "单独配置",
       key: "overrides",
       width: 110,
       align: "center",
-      render: (_: unknown, record: Account) =>
-        Object.keys(record.overrides ?? {}).length > 0 ? (
+      render: (_: unknown, record: AccountRow) =>
+        isDraft(record) ? (
+          <Dash />
+        ) : Object.keys(record.overrides ?? {}).length > 0 ? (
           <Tag color="processing">已覆盖 {Object.keys(record.overrides ?? {}).length} 项</Tag>
         ) : (
           <Typography.Text type="secondary">跟随全局</Typography.Text>
@@ -621,32 +713,73 @@ export default function SettingsPage() {
       key: "enabled",
       width: 80,
       align: "center",
-      render: (_: unknown, record: Account) => (
-        <Switch size="small" checked={record.enabled} loading={isBusy(record, "enabled")} onChange={(checked) => toggleEnabled(record, checked)} />
-      ),
+      render: (_: unknown, record: AccountRow) =>
+        isDraft(record) ? (
+          <Dash />
+        ) : (
+          <Switch
+            size="small"
+            checked={record.enabled}
+            loading={isBusy(rowKey(record), "enabled")}
+            onChange={(checked) => toggleEnabled(record, checked)}
+          />
+        ),
     },
     {
       title: "操作",
       key: "actions",
       width: 230,
-      render: (_: unknown, record: Account) => (
-        <Space size={0}>
-          <Button size="small" type="link" loading={isBusy(record, "test")} onClick={() => testAccount(record)}>
-            测试
-          </Button>
-          <Button size="small" type="link" loading={isBusy(record, "run")} disabled={!record.enabled} onClick={() => runTasks(record)}>
-            执行
-          </Button>
-          <Button size="small" type="link" onClick={() => openOverrides(record)}>
-            配置
-          </Button>
-          <Popconfirm title="删除账号" description={`确认删除 ${record.name || record.uid}？`} onConfirm={() => removeAccount(record)}>
-            <Button size="small" type="link" danger loading={isBusy(record, "remove")}>
+      render: (_: unknown, record: AccountRow) =>
+        isDraft(record) ? (
+          <Space size={0}>
+            <Button
+              size="small"
+              type="link"
+              loading={isBusy(draftKey(record.draftId), "test")}
+              disabled={submitting}
+              onClick={() => testKey(draftKey(record.draftId), draftValue(record.draftId))}
+            >
+              测试
+            </Button>
+            <Button
+              size="small"
+              type="link"
+              loading={isBusy(draftKey(record.draftId), "save")}
+              disabled={submitting}
+              onClick={() => saveDraft(record.draftId)}
+            >
+              保存
+            </Button>
+            <Button size="small" type="link" danger disabled={submitting} onClick={() => removeDraft(record.draftId)}>
               删除
             </Button>
-          </Popconfirm>
-        </Space>
-      ),
+            <Button
+              size="small"
+              type="link"
+              disabled={submitting}
+              onClick={() => draftForm.resetFields([draftField(record.draftId)])}
+            >
+              取消
+            </Button>
+          </Space>
+        ) : (
+          <Space size={0}>
+            <Button size="small" type="link" loading={isBusy(rowKey(record), "test")} onClick={() => testAccount(record)}>
+              测试
+            </Button>
+            <Button size="small" type="link" loading={isBusy(rowKey(record), "run")} disabled={!record.enabled} onClick={() => runTasks(record)}>
+              执行
+            </Button>
+            <Button size="small" type="link" onClick={() => openOverrides(record)}>
+              配置
+            </Button>
+            <Popconfirm title="删除账号" description={`确认删除 ${record.name || record.uid}？`} onConfirm={() => removeAccount(record)}>
+              <Button size="small" type="link" danger loading={isBusy(rowKey(record), "remove")}>
+                删除
+              </Button>
+            </Popconfirm>
+          </Space>
+        ),
     },
   ];
 
@@ -832,43 +965,32 @@ export default function SettingsPage() {
       </Card>
 
       <Card title="账号管理" extra={<Typography.Text type="secondary">账号操作即时生效</Typography.Text>} styles={{ body: { paddingTop: 0 } }}>
-        <Table<Account>
-          rowKey="uid"
+        <Form form={draftForm} component={false}>
+          <Flex vertical gap={12}>
+            <Table<AccountRow>
+              rowKey={rowKey}
               size="small"
               columns={accountColumns}
-              dataSource={accounts}
+              dataSource={[...accounts, ...drafts]}
+              components={TABLE_COMPONENTS}
               pagination={false}
               locale={{ emptyText: "暂无账号" }}
-              summary={() => (
-                <Table.Summary.Row>
-                  <Table.Summary.Cell index={0}>
-                    <Typography.Text type="secondary">添加账号</Typography.Text>
-                  </Table.Summary.Cell>
-                  <Table.Summary.Cell index={1} colSpan={4}>
-                    <Form form={addForm} component={false}>
-                      <Form.Item name="access_key" noStyle rules={[{ required: true, message: "请输入 access_key" }]}>
-                        <Input.Password placeholder="access_key" autoComplete="off" onPressEnter={addAccount} />
-                      </Form.Item>
-                    </Form>
-                  </Table.Summary.Cell>
-                  <Table.Summary.Cell index={5} align="right">
-                    <Space size={0}>
-                      <Button
-                        size="small"
-                        type="link"
-                        loading={testing}
-                        onClick={() => testKey((addForm.getFieldValue("access_key") ?? "").trim())}
-                      >
-                        测试
-                      </Button>
-                      <Button size="small" type="link" loading={adding} onClick={addAccount}>
-                        添加
-                      </Button>
-                    </Space>
-                  </Table.Summary.Cell>
-                </Table.Summary.Row>
-              )}
             />
+            <Button type="dashed" block disabled={submitting} onClick={addDraft}>
+              + 添加一行数据
+            </Button>
+            {drafts.length > 0 ? (
+              <Flex gap={8}>
+                <Button disabled={submitting} onClick={resetDrafts}>
+                  重置
+                </Button>
+                <Button type="primary" loading={submitting} onClick={submitDrafts}>
+                  提交
+                </Button>
+              </Flex>
+            ) : null}
+          </Flex>
+        </Form>
       </Card>
 
       <Drawer
