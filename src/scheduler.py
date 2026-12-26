@@ -308,7 +308,8 @@ class AccountWorker:
     ) -> None:
         # 弹幕任务：未开播的待做房间发满单轮条数，间隔 danmaku_cd，可按指定房间执行
         # 开播状态只约束自动调度，手动执行用户点名即发送
-        if self.settings.danmaku_count == 0:
+        # 每日上限为 0 与单轮条数为 0 同样视为关闭
+        if self.settings.danmaku_count == 0 or self.settings.danmaku_total == 0:
             return
         targets = [
             r
@@ -330,9 +331,9 @@ class AccountWorker:
             if progress is None or progress.done:
                 continue
             sent = 0
-            for _ in range(
-                min(self.settings.danmaku_count, max(progress.limit - progress.got, 0))
-            ):
+            # 每日发送量取用户上限与面板上限中较小者，已发条数以面板进度为准
+            remaining = min(self.settings.danmaku_total, progress.limit) - progress.got
+            for _ in range(min(self.settings.danmaku_count, max(remaining, 0))):
                 try:
                     await self.api.send_danmaku(
                         room.room_id, random.choice(DANMAKU_POOL)

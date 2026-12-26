@@ -122,7 +122,9 @@ function canRunTask(room: Room, type: string, settings: Settings | null): boolea
   if (roomStatus(room, settings) !== "pending") return false;
   const progress = room.tasks[type];
   if (!progress || progress.done) return false;
-  if (type === "sendDanmu") return (settings?.danmaku_count ?? 1) !== 0;
+  if (type === "sendDanmu") {
+    return (settings?.danmaku_count ?? 1) !== 0 && (settings?.danmaku_total ?? 10) !== 0;
+  }
   if (type === "like") return settings?.like_cd !== -1;
   return true;
 }
@@ -143,7 +145,12 @@ function taskHint(room: Room, type: string, settings: Settings | null): string {
   if (!progress) return "面板未拉取，执行前自动获取";
   if (progress.done) return "已完成";
   if (roomStatus(room, settings) !== "pending") return "该直播间已不执行任务";
-  if (type === "sendDanmu" && (settings?.danmaku_count ?? 1) === 0) return "弹幕已关闭";
+  if (
+    type === "sendDanmu" &&
+    ((settings?.danmaku_count ?? 1) === 0 || (settings?.danmaku_total ?? 10) === 0)
+  ) {
+    return "弹幕已关闭";
+  }
   if (type === "like" && settings?.like_cd === -1) return "点赞已关闭";
   if (!autoRouted(room, type)) return "自动调度跳过，可手动执行";
   return "可执行";

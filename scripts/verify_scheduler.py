@@ -202,6 +202,21 @@ async def main() -> None:
     await asyncio.sleep(0)
     assert len([r for r, _ in stub.likes if r == 300]) == 2, "已上报的房间当天不再重复点赞"
 
+    # 每日弹幕上限与面板上限取小，已发条数以面板进度为准，达到上限后不再发送，上限为 0 视为关闭
+    worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2, danmaku_total=8)
+    progress = worker.state.rooms[100].tasks["sendDanmu"]
+    progress.done, progress.got, progress.limit = False, 6, 10
+    stub.danmaku_sent.clear()
+    await worker.run_danmaku(room_ids={100})
+    assert len(stub.danmaku_sent) == 2 and progress.got == 8, "已发 6 条且上限 8 时应只补 2 条"
+    stub.danmaku_sent.clear()
+    await worker.run_danmaku(room_ids={100})
+    assert stub.danmaku_sent == [], "达到每日上限后不应再发"
+    worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2, danmaku_total=0)
+    await worker.run_danmaku(room_ids={100}, manual=True)
+    assert stub.danmaku_sent == [], "每日上限为 0 应视为关闭"
+    worker.settings = settings
+
     # 同日缓存恢复：开播状态不随缓存恢复，bootstrap 跳过登录验证但仍重拉 panel 与关注页
     cached = AccountWorker("验收号", "ak", None, settings)
     cached.api = stub
