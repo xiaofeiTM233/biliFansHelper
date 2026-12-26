@@ -388,4 +388,5 @@ if PANEL_DIR.exists():
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=5700)
+    # 面板轮询接口频繁，访问日志会刷屏，只保留启动与错误日志
+    uvicorn.run(app, host="0.0.0.0", port=5700, access_log=False)
