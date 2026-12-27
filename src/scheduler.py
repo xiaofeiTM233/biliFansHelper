@@ -56,7 +56,14 @@ class RoomState(BaseModel):
     today_feed: int = 0
     intimacy: int = 0
     next_intimacy: int = 0
+    # 牌子熄灭后触发的储值任务已储满，与今日亲密度上限无关，只作状态展示
     reach_free_limit: bool = False
+    # 任务面板的 is_lighted：True 点亮，False 全灰，全灰时跳过该房间所有任务；未拉面板前按点亮处理
+    is_lighted: bool = True
+    # 点亮来源：0 正常点亮，1 半灰
+    light_source: int = 0
+    # 储值任务已存储的亲密度
+    free_intimacy: int = 0
     # 0 未开播 / 1 直播中，主来源是 panel 的 room_info.living_status，关注页开播列表只做上调补充
     live_status: int = 0
     # 当日已执行过点赞，无论面板是否确认都不再重复，跨天重置状态表时自动清空
@@ -111,6 +118,11 @@ class AccountState:
         state.intimacy = panel.get("intimacy", state.intimacy)
         state.next_intimacy = panel.get("next_intimacy", state.next_intimacy)
         state.reach_free_limit = bool(panel.get("reach_free_intimacy_limit", False))
+        # 面板未返回 is_lighted 时沿用上次取值，避免缺字段把牌子误判为全灰
+        if panel.get("is_lighted") is not None:
+            state.is_lighted = bool(panel["is_lighted"])
+        state.light_source = int(panel.get("light_source") or 0)
+        state.free_intimacy = int(panel.get("free_intimacy") or 0)
         for task in panel.get("task_info") or []:
             jump_type = task.get("jump_type", "")
             if jump_type not in ROUTED_TASKS:
@@ -127,12 +139,13 @@ class AccountState:
         state.day = date.today().isoformat()
 
     def pending_rooms(self, settings) -> list[RoomState]:
-        # 节流过滤：满级、免费亲密度已满、阈值达标、名单与全完成均剔除
+        # 节流过滤：满级、牌子全灰、阈值达标、名单与全完成均剔除
         result = []
         for state in self.rooms.values():
             if state.medal_level >= MEDAL_MAX_LEVEL:
                 continue
-            if state.reach_free_limit:
+            # 全灰牌子不接任何任务；储值已满只是状态，不作为剔除条件
+            if not state.is_lighted:
                 continue
             if (
                 settings.min_intimacy_threshold
@@ -283,6 +296,15 @@ class AccountWorker:
             return True
         return await self._fetch_task_panel(room)
 
+    async def _prepare_room(self, room: RoomState) -> bool:
+        # 执行前补拉面板并复核牌子是否点亮，拉取失败或全灰的房间本轮不执行任何任务
+        if not await self.ensure_panel(room):
+            return False
+        if not room.is_lighted:
+            logger.info(f"{self.account_tag}{self._room_tag(room)} 牌子全灰，跳过所有任务")
+            return False
+        return True
+
     async def _refresh_live_status(self) -> None:
         # 开播状态主来源是 panel 建档时写入的 living_status，覆盖全部粉丝牌房间
         # App 关注页开播列表只作补充，把命中房间上调为直播中，覆盖 panel 可能滞后的情形；未命中不下调
@@ -400,7 +422,7 @@ class AccountWorker:
             return
         logger.info(f"{self.account_tag} 弹幕任务开始：{len(targets)} 个房间")
         for room in targets:
-            if not await self.ensure_panel(room):
+            if not await self._prepare_room(room):
                 continue
             progress = room.tasks.get("sendDanmu")
             if progress is None or progress.done:
@@ -475,7 +497,7 @@ class AccountWorker:
 
     async def _like_room(self, room: RoomState, *, manual: bool = False) -> bool:
         # 执行前补拉面板，自动调度下已下播或已完成的房间直接退出；返回是否已发出点赞
-        if not await self.ensure_panel(room):
+        if not await self._prepare_room(room):
             return False
         progress = room.tasks.get("like")
         if (not manual and room.live_status != 1) or progress is None or progress.done:
@@ -527,15 +549,18 @@ class AccountWorker:
         if not await self._fetch_task_panel(room):
             return
         live = "直播中" if room.live_status == 1 else "未开播"
-        free_limit = "，已达今日免费上限" if room.reach_free_limit else ""
+        lighting = (
+            "全灰" if not room.is_lighted else "半灰" if room.light_source else "点亮"
+        )
+        storage = "储值已满" if room.reach_free_limit else f"储值 {room.free_intimacy}"
         tasks = "，".join(
             f"{TASK_LABELS[t]} {_describe_progress(room.tasks.get(t))}"
             for t in ROUTED_TASKS
         )
         logger.info(
             f"{self.account_tag}{self._room_tag(room)} 当前状态：{live}，"
-            f"粉丝牌 Lv.{room.medal_level}，今日亲密度 {room.today_feed}{free_limit}，"
-            f"亲密度 {room.intimacy}/{room.next_intimacy}，{tasks}"
+            f"粉丝牌 Lv.{room.medal_level}（{lighting}），今日亲密度 {room.today_feed}，"
+            f"亲密度 {room.intimacy}/{room.next_intimacy}，{storage}，{tasks}"
         )
         if report:
             self._report_task(room, report)
@@ -580,7 +605,7 @@ class AccountWorker:
     async def _watch_loop(self, room: RoomState) -> None:
         # 会话内每 60s 一包；下播、完成、风控码即终止
         # 建会话前补拉面板，已完成的房间不再建立心跳
-        if not await self.ensure_panel(room):
+        if not await self._prepare_room(room):
             return
         progress = room.tasks.get("watchLive")
         if progress is None or progress.done:

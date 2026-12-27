@@ -31,6 +31,7 @@ class StubApi:
         self.liked_rooms = set()
         self.drop_like_rooms = set()
         self.fail_like_rooms = set()
+        self.gray_rooms = set()
         # 各房间粉丝团表情包打桩数据与拉取计数，fail_emote_rooms 内的房间拉取抛错
         self.emoticons = {}
         self.emote_calls = 0
@@ -52,6 +53,10 @@ class StubApi:
         # 面板反映点赞是否已计入，被标记为静默丢弃的房间点赞后仍显示未完成
         return {
             "reach_free_intimacy_limit": False,
+            # is_lighted 反映牌子是否点亮，被标记为全灰的房间执行前应跳过
+            "is_lighted": room_id not in self.gray_rooms,
+            "light_source": 0,
+            "free_intimacy": 0,
             "task_info": [
                 {
                     "jump_type": "sendDanmu",
@@ -241,6 +246,21 @@ async def main() -> None:
     assert len([r for r, _ in stub.likes if r == 300]) == 2, (
         "请求失败的点赞当天不应重试"
     )
+
+    # 全灰牌子跳过所有任务：筛选时已知的直接剔除，执行前拉面板才发现的同样不执行
+    gray = worker.state.rooms[100]
+    stub.gray_rooms.add(100)
+    gray.panel_checked, gray.is_lighted, gray.like_reported = False, True, False
+    stub.likes.clear()
+    worker.start_like(room_ids={100}, manual=True)
+    await worker.like_tasks[100]
+    assert not stub.likes and not gray.is_lighted, "执行前发现全灰应跳过点赞"
+    assert all(r.room_id != 100 for r in worker.state.pending_rooms(worker.settings)), (
+        "全灰牌子不应进入待做"
+    )
+    stub.gray_rooms.clear()
+    await worker.refresh_room_status(gray)
+    assert gray.is_lighted, "重新点亮后应恢复"
 
     # 每日弹幕上限与面板上限取小，已发条数以面板进度为准，达到上限后不再发送，上限为 0 视为关闭
     worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2, danmaku_total=8)

@@ -10,6 +10,12 @@ export type Room = {
   intimacy: number;
   next_intimacy: number;
   reach_free_limit: boolean;
+  // 牌子是否点亮，false 为全灰，全灰时跳过所有任务
+  is_lighted: boolean;
+  // 点亮来源：0 正常点亮，1 半灰
+  light_source: number;
+  // 储值任务已存储的亲密度
+  free_intimacy: number;
   live_status: number;
   tasks: Record<string, TaskProgress>;
   panel_checked: boolean;
@@ -77,11 +83,18 @@ export function isMaxLevel(room: Room): boolean {
   return room.medal_level >= MEDAL_MAX_LEVEL;
 }
 
+// 牌子点亮状态文案：全灰、半灰、点亮
+export function medalLighting(room: Room): string {
+  if (!room.is_lighted) return "全灰";
+  return room.light_source === 1 ? "半灰" : "点亮";
+}
+
 export type RoomStatus = "pending" | "done" | "skipped";
 
 // 与后端 pending_rooms 的过滤口径保持一致，用于状态列与筛选
 export function roomStatus(room: Room, settings?: Settings | null): RoomStatus {
-  if (room.reach_free_limit) return "done";
+  // 全灰牌子不接任何任务，与后端 pending_rooms 口径一致
+  if (!room.is_lighted) return "skipped";
   if (settings?.min_intimacy_threshold && room.today_feed >= settings.min_intimacy_threshold) {
     return "skipped";
   }

@@ -46,12 +46,14 @@ pending = state.pending_rooms(settings)
 # 满级房间剔除，仅剩 100
 assert [s.room_id for s in pending] == [100]
 
-# 免费亲密度已满的房间剔除
+# 储值已满只是状态不剔除，全灰牌子才跳过所有任务
 state.apply_task_panel(100, {"reach_free_intimacy_limit": True, "task_info": []})
+assert [s.room_id for s in state.pending_rooms(settings)] == [100]
+state.apply_task_panel(100, {"is_lighted": False, "task_info": []})
 assert state.pending_rooms(settings) == []
 
-# 恢复未满并验证任务计数
-state.apply_task_panel(100, {"reach_free_intimacy_limit": False, "task_info": [
+# 重新点亮并验证任务计数
+state.apply_task_panel(100, {"is_lighted": True, "reach_free_intimacy_limit": False, "task_info": [
     {"jump_type": "sendDanmu", "sub_title": "每日上限 10/10", "is_done": True},
     {"jump_type": "like", "sub_title": "每日上限 0/10", "is_done": False},
 ]})

@@ -10,6 +10,7 @@ import {
   TASK_LABELS,
   TASK_TYPES,
   avatarColor,
+  medalLighting,
   roomStatus,
 } from "@/lib/types";
 import {
@@ -41,7 +42,7 @@ const ALL_ACCOUNTS = "all";
 const STATUS_META: Record<RoomStatus, { color: string; label: string; tip: string }> = {
   pending: { color: "processing", label: "待做", tip: "仍有任务未完成，等待执行" },
   done: { color: "success", label: "已完成", tip: "今日任务已全部完成" },
-  skipped: { color: "default", label: "已跳过", tip: "今日亲密度已达阈值，跳过后续任务" },
+  skipped: { color: "default", label: "已跳过", tip: "未满足执行条件，跳过后续任务" },
 };
 
 const TASK_PARAM: Record<string, string> = {
@@ -237,9 +238,11 @@ function LevelCell({ room }: { room: Room }) {
   const percent = room.next_intimacy
     ? Math.min(100, Math.round((room.intimacy / room.next_intimacy) * 100))
     : 0;
-  const tip = room.next_intimacy
-    ? `距下一级还需 ${(room.next_intimacy - room.intimacy).toLocaleString()} 亲密度`
-    : "暂无升级进度";
+  const lighting = medalLighting(room);
+  const tip =
+    (room.next_intimacy
+      ? `距下一级还需 ${(room.next_intimacy - room.intimacy).toLocaleString()} 亲密度`
+      : "暂无升级进度") + (lighting === "点亮" ? "" : `，牌子${lighting}`);
   return (
     <Tooltip title={tip}>
       <Flex vertical gap={6}>
@@ -255,9 +258,14 @@ function LevelCell({ room }: { room: Room }) {
 function FeedCell({ room }: { room: Room }) {
   const { token } = theme.useToken();
   const percent = Math.min(100, (room.today_feed / DAILY_FEED_MAX) * 100);
-  const tip = `今日亲密度 ${room.today_feed}/${DAILY_FEED_MAX}${
-    room.reach_free_limit ? "，已达今日免费上限" : ""
-  }`;
+  const full = room.today_feed >= DAILY_FEED_MAX;
+  // 储值只在有存储或已储满时展示，大多数牌子从未熄灭过
+  const storage = room.reach_free_limit
+    ? "，储值已满"
+    : room.free_intimacy > 0
+      ? `，已存储亲密度 ${room.free_intimacy}`
+      : "";
+  const tip = `今日亲密度 ${room.today_feed}/${DAILY_FEED_MAX}${storage}`;
   return (
     <Tooltip title={tip}>
       <Flex align="center" gap={8}>
@@ -265,7 +273,7 @@ function FeedCell({ room }: { room: Room }) {
           percent={percent}
           showInfo={false}
           size="small"
-          strokeColor={room.reach_free_limit ? token.colorSuccess : undefined}
+          strokeColor={full ? token.colorSuccess : undefined}
           style={{ flex: 1, minWidth: 48, margin: 0 }}
         />
         <Flex
@@ -275,10 +283,10 @@ function FeedCell({ room }: { room: Room }) {
             fontSize: 12,
             fontVariantNumeric: "tabular-nums",
             whiteSpace: "nowrap",
-            color: room.reach_free_limit ? token.colorSuccess : undefined,
+            color: full ? token.colorSuccess : undefined,
           }}
         >
-          {room.reach_free_limit && <Icon name="check" size={12} />}
+          {full && <Icon name="check" size={12} />}
           <span>
             {room.today_feed}/{DAILY_FEED_MAX}
           </span>
@@ -293,8 +301,9 @@ function StatusCell({ room, settings }: { room: Room; settings: Settings | null 
   const { token } = theme.useToken();
   const live = room.live_status === 1;
   const st = roomStatus(room, settings);
-  const tip =
-    st === "done" && room.reach_free_limit ? "已达今日免费亲密度上限" : STATUS_META[st].tip;
+  const tip = !room.is_lighted
+    ? "牌子已全灰（未点亮），跳过所有任务"
+    : STATUS_META[st].tip;
   return (
     <Flex align="center" gap={8}>
       <Tooltip title={`${live ? "正在直播" : "当前未开播"}，点击在新标签页打开直播间`}>
