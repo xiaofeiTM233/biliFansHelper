@@ -91,6 +91,15 @@ const ICON_PATHS: Record<string, ReactNode> = {
     </>
   ),
   play: <path d="M6 4l14 8-14 8z" />,
+  listPlus: (
+    <>
+      <path d="M11 12H3" />
+      <path d="M16 6H3" />
+      <path d="M16 18H3" />
+      <path d="M18 9v6" />
+      <path d="M15 12h6" />
+    </>
+  ),
   search: (
     <>
       <circle cx="11" cy="11" r="7" />
@@ -365,14 +374,17 @@ function ActionCell({
   running,
   onRun,
   onRefresh,
+  onWatchOrder,
 }: {
   row: TaskRow;
   settings: Settings | null;
   running: string | null;
   onRun: (row: TaskRow, task: string) => void;
   onRefresh: (row: TaskRow) => void;
+  onWatchOrder: (row: TaskRow) => void;
 }) {
   const runnableCount = runnableTasks(row, settings).length;
+  const orderPosition = (settings?.watch_order_rooms ?? []).indexOf(row.room_id);
   const taskItems: MenuProps["items"] = TASK_TYPES.map((type) => {
     const progress = row.tasks[type];
     const runnable = canRunTask(row, type, settings);
@@ -402,6 +414,15 @@ function ActionCell({
           icon={<Icon name="reload" size={12} />}
           loading={running === `${row.key}-refresh`}
           onClick={() => onRefresh(row)}
+        />
+      </Tooltip>
+      <Tooltip title={orderPosition >= 0 ? `已在观看列表，排在第 ${orderPosition + 1} 个` : "加入观看列表，按顺序依次观看"}>
+        <Button
+          size="small"
+          icon={<Icon name="listPlus" size={12} />}
+          disabled={orderPosition >= 0}
+          loading={running === `${row.key}-watch-order`}
+          onClick={() => onWatchOrder(row)}
         />
       </Tooltip>
       <Dropdown
@@ -508,6 +529,27 @@ export default function TasksPage() {
     }
   };
 
+  // 追加到全局观看顺序末尾，列表在设置页可调整顺序与开始时间
+  const addToWatchOrder = async (row: TaskRow) => {
+    setRunning(`${row.key}-watch-order`);
+    try {
+      const rooms = settings?.watch_order_rooms ?? [];
+      const noStart = !settings?.watch_order_start;
+      await api("/api/settings", {
+        method: "PUT",
+        body: JSON.stringify({ watch_order_rooms: [...rooms, row.room_id] }),
+      });
+      message.success(
+        `已把「${row.nick}」加入观看列表，排在第 ${rooms.length + 1} 个${noStart ? "；尚未设置开始时间，到设置页配置后生效" : ""}`,
+      );
+      await load();
+    } catch (e) {
+      message.error(`加入观看列表失败：${e}`);
+    } finally {
+      setRunning(null);
+    }
+  };
+
   const scopedRows = useMemo<TaskRow[]>(() => {
     return medals
       .filter((item) => activeAccount === ALL_ACCOUNTS || item.account === activeAccount)
@@ -592,7 +634,7 @@ export default function TasksPage() {
     {
       title: "操作",
       key: "action",
-      width: 140,
+      width: 170,
       render: (_, row) => (
         <ActionCell
           row={row}
@@ -600,6 +642,7 @@ export default function TasksPage() {
           running={running}
           onRun={runRowTask}
           onRefresh={refreshRow}
+          onWatchOrder={addToWatchOrder}
         />
       ),
     },
