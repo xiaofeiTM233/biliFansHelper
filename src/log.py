@@ -34,7 +34,7 @@ def setup_logging() -> None:
     logger.add(
         sys.stdout,
         level="INFO",
-        format="<green>{time:YYYY-MM-DD HH:mm:ss}</green> [<level>{level}</level>] {message}",
+        format="<green>{time:YYYY-MM-DD HH:mm:ss}</green> [<level>{level}</level>]{message}",
     )
     logger.add(
         LOG_DIR / "fans-medal_{time:YYYY-MM-DD}.log",
@@ -42,7 +42,7 @@ def setup_logging() -> None:
         rotation="00:00",
         retention="30 days",
         encoding="utf-8",
-        format="{time:YYYY-MM-DD HH:mm:ss} [{level}] {message}",
+        format="{time:YYYY-MM-DD HH:mm:ss} [{level}]{message}",
         enqueue=True,
     )
     logger.add(_buffer_sink, level="INFO")

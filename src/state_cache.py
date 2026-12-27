@@ -28,6 +28,6 @@ def save_state(accounts: dict) -> bool:
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         tmp.replace(STATE_PATH)
     except OSError as e:
-        logger.warning(f"状态缓存写入失败: {e}")
+        logger.warning(f"[缓存] 状态缓存写入失败: {e}")
         return False
     return True

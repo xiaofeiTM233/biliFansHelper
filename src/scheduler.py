@@ -219,6 +219,11 @@ class AccountWorker:
         if self.on_change:
             self.on_change()
 
+    @property
+    def account_tag(self) -> str:
+        # 日志里账号统一以「uid-昵称」标识，登录验证前拿不到 uid 时只显示昵称
+        return f"[{self.uid}-{self.state.name}]" if self.uid else f"[{self.state.name}]"
+
     def _room_tag(self, room: RoomState) -> str:
         # 日志里房间统一以「房间号-昵称」标识，只有数字 id 不便对照是哪个主播
         return f"[{room.room_id}-{room.nick}]" if room.nick else f"[{room.room_id}]"
@@ -228,7 +233,7 @@ class AccountWorker:
         # 已有当日缓存时只跳过登录验证，panel 仍重拉一次以取得开播状态，开播状态不从缓存恢复
         if self.restored:
             logger.info(
-                f"[{self.state.name}] 已从本地缓存恢复 {len(self.state.rooms)} 个牌子，跳过登录验证，重拉开播状态"
+                f"{self.account_tag} 已从本地缓存恢复 {len(self.state.rooms)} 个牌子，跳过登录验证，重拉开播状态"
             )
             await self._fill_all_tasks()
             return
@@ -238,7 +243,7 @@ class AccountWorker:
         await self._fill_all_tasks()
         pending = self.state.pending_rooms(self.settings)
         logger.info(
-            f"[{self.state.name}] 建表完成：{len(self.state.rooms)} 个牌子，待做 {len(pending)} 个房间，"
+            f"{self.account_tag} 建表完成：{len(self.state.rooms)} 个牌子，待做 {len(pending)} 个房间，"
             "任务面板将在执行前按需拉取"
         )
 
@@ -257,7 +262,7 @@ class AccountWorker:
             )
         except (TimeoutError, BiliApiError, aiohttp.ClientError) as e:
             logger.warning(
-                f"[{self.state.name}]{self._room_tag(room)} 任务面板查询失败: {e}"
+                f"{self.account_tag}{self._room_tag(room)} 任务面板查询失败: {e}"
             )
             return False
         self.state.apply_task_panel(room.room_id, panel)
@@ -277,7 +282,7 @@ class AccountWorker:
         try:
             items = await self.api.get_my_following_live()
         except (TimeoutError, BiliApiError, aiohttp.ClientError) as e:
-            logger.warning(f"[{self.state.name}] 关注开播列表查询失败: {e}")
+            logger.warning(f"{self.account_tag} 关注开播列表查询失败: {e}")
             return
         living: set[int] = set()
         for item in items or []:
@@ -293,7 +298,7 @@ class AccountWorker:
                 room.live_status = 1
                 count += 1
         if count:
-            logger.info(f"[{self.state.name}] 关注开播列表补充 {count} 个粉丝牌房间为直播中")
+            logger.info(f"{self.account_tag} 关注开播列表补充 {count} 个粉丝牌房间为直播中")
 
     async def refresh(
         self, room_ids: set[int] | None = None, *, panels: bool = False
@@ -350,7 +355,7 @@ class AccountWorker:
         ]
         if not targets:
             return
-        logger.info(f"[{self.state.name}] 弹幕任务开始：{len(targets)} 个房间")
+        logger.info(f"{self.account_tag} 弹幕任务开始：{len(targets)} 个房间")
         for room in targets:
             if not await self.ensure_panel(room):
                 continue
@@ -366,14 +371,14 @@ class AccountWorker:
                     await self.api.send_danmaku(room.room_id, msg, retry_msg)
                 except BiliApiError as e:
                     logger.warning(
-                        f"[{self.state.name}]{self._room_tag(room)} 弹幕发送失败: {e}"
+                        f"{self.account_tag}{self._room_tag(room)} 弹幕发送失败: {e}"
                     )
                     break
                 sent += 1
                 await asyncio.sleep(self.settings.danmaku_cd)
             if sent:
                 logger.info(
-                    f"[{self.state.name}]{self._room_tag(room)} 弹幕已执行 本轮 {sent} 条"
+                    f"{self.account_tag}{self._room_tag(room)} 弹幕已执行 本轮 {sent} 条"
                 )
             # 发送后本地累加进度，下一轮弹幕时刻按剩余条数补发，避免重复发送
             progress.got = min(progress.limit, progress.got + sent)
@@ -411,14 +416,14 @@ class AccountWorker:
     async def _like_rooms(self, rooms: list[RoomState], *, manual: bool) -> None:
         # 房间之间间隔 like_cd 串行发送，同一秒并发多条点赞会被服务端静默丢弃
         # 执行与复检解耦：发出即记为已上报并另行延后复检，这里只统计已执行数
-        logger.info(f"[{self.state.name}] 点赞任务开始：{len(rooms)} 个房间各 {LIKE_TOTAL} 次")
+        logger.info(f"{self.account_tag} 点赞任务开始：{len(rooms)} 个房间各 {LIKE_TOTAL} 次")
         executed = 0
         for index, room in enumerate(rooms):
             if index:
                 await asyncio.sleep(self.settings.like_cd)
             if await self._like_room(room, manual=manual):
                 executed += 1
-        logger.info(f"[{self.state.name}] 点赞任务结束：{executed}/{len(rooms)} 个房间已执行")
+        logger.info(f"{self.account_tag} 点赞任务结束：{executed}/{len(rooms)} 个房间已执行")
 
     async def _like_room(self, room: RoomState, *, manual: bool = False) -> bool:
         # 执行前补拉面板，自动调度下已下播或已完成的房间直接退出；返回是否已发出点赞
@@ -434,14 +439,14 @@ class AccountWorker:
             try:
                 await self.api.like_interact_v3(room.room_id, room.anchor_id, self.uid)
             except (TimeoutError, BiliApiError, aiohttp.ClientError) as e:
-                logger.error(f"[{self.state.name}]{self._room_tag(room)} 点赞失败: {e}")
+                logger.error(f"{self.account_tag}{self._room_tag(room)} 点赞失败: {e}")
                 room.like_reported = True
                 self._touch()
                 return False
         # 发出即记为已上报，当天不再重复，结果由独立任务延后复检
         room.like_reported = True
         self._touch()
-        logger.info(f"[{self.state.name}]{self._room_tag(room)} 点赞已执行")
+        logger.info(f"{self.account_tag}{self._room_tag(room)} 点赞已执行")
         self._schedule_status_refresh(room, report="like")
         return True
 
@@ -480,7 +485,7 @@ class AccountWorker:
             for t in ROUTED_TASKS
         )
         logger.info(
-            f"[{self.state.name}]{self._room_tag(room)} 当前状态：{live}，"
+            f"{self.account_tag}{self._room_tag(room)} 当前状态：{live}，"
             f"粉丝牌 Lv.{room.medal_level}，今日亲密度 {room.today_feed}{free_limit}，"
             f"亲密度 {room.intimacy}/{room.next_intimacy}，{tasks}"
         )
@@ -492,9 +497,9 @@ class AccountWorker:
         label = TASK_LABELS.get(task, task)
         progress = room.tasks.get(task)
         if progress and progress.done:
-            logger.info(f"[{self.state.name}]{self._room_tag(room)} {label}正常")
+            logger.info(f"{self.account_tag}{self._room_tag(room)} {label}正常")
         else:
-            logger.error(f"[{self.state.name}]{self._room_tag(room)} {label}异常")
+            logger.error(f"{self.account_tag}{self._room_tag(room)} {label}异常")
 
     def ensure_watch(self, room_ids: set[int] | None = None, *, manual: bool = False) -> None:
         # 开播中的待做房间补建心跳会话；已建或已完成跳过，可按指定房间执行
@@ -536,7 +541,7 @@ class AccountWorker:
             detail = await self.api.get_info_by_room(room.room_id)
         except BiliApiError as e:
             logger.warning(
-                f"[{self.state.name}]{self._room_tag(room)} 房间详情获取失败: {e}"
+                f"{self.account_tag}{self._room_tag(room)} 房间详情获取失败: {e}"
             )
             return
         info = detail.get("room_info", {})
@@ -552,11 +557,11 @@ class AccountWorker:
             await self.api.mobile_entry(session)
         except (BiliApiError, HeartbeatSignUnavailable) as e:
             logger.warning(
-                f"[{self.state.name}]{self._room_tag(room)} 心跳入口包失败: {e}"
+                f"{self.account_tag}{self._room_tag(room)} 心跳入口包失败: {e}"
             )
             return
         logger.info(
-            f"[{self.state.name}]{self._room_tag(room)} 观看会话建立 "
+            f"{self.account_tag}{self._room_tag(room)} 观看会话建立 "
             f"interval={session.heartbeat_interval}"
         )
         while True:
@@ -577,7 +582,7 @@ class AccountWorker:
                 if e.code in (1012001, 1012002, 1012003):
                     # 101200x 为服务端终止会话的业务码（如 1012002 时间戳校验失败），非风控
                     logger.warning(
-                        f"[{self.state.name}]{self._room_tag(room)} 心跳终止: {e}"
+                        f"{self.account_tag}{self._room_tag(room)} 心跳终止: {e}"
                     )
                     break
                 raise
@@ -665,7 +670,7 @@ class Scheduler:
                 await worker.bootstrap()
             except (BiliApiError, TimeoutError, aiohttp.ClientError, ValueError) as e:
                 # 建表失败只记录不中断启动，后续轮询会重新拉取
-                logger.error(f"[{worker.state.name}] 建表失败: {e}")
+                logger.error(f"{worker.account_tag} 建表失败: {e}")
 
     def _due_scheduled(self, task: str, now: datetime) -> bool:
         # 命中当日未触发的时刻返回 True；标记在 _run_round 真正启动后才写入，跳过的 tick 下次仍会命中
@@ -710,7 +715,7 @@ class Scheduler:
                 if rooms is not None and not rooms & worker.state.rooms.keys():
                     continue
                 if not worker.enabled:
-                    logger.info(f"[{worker.state.name}] 账号已停用，忽略手动任务")
+                    logger.info(f"{worker.account_tag} 账号已停用，忽略手动任务")
                     continue
                 try:
                     await worker.refresh()
@@ -721,9 +726,9 @@ class Scheduler:
                     if task in ("all", "danmaku"):
                         await worker.run_danmaku(room_ids=rooms, manual=manual)
                 except BiliApiError as e:
-                    logger.error(f"[{worker.state.name}] 手动任务失败: {e}")
+                    logger.error(f"{worker.account_tag} 手动任务失败: {e}")
             scope = f"{task}/{account or '全部账号'}/{len(rooms) if rooms else '全部房间'}"
-            logger.info(f"手动任务完成：{scope}")
+            logger.info(f"[调度] 手动任务完成：{scope}")
         finally:
             self._rounding = False
 
@@ -742,14 +747,14 @@ class Scheduler:
                 if rooms is not None and not rooms & worker.state.rooms.keys():
                     continue
                 if not worker.enabled:
-                    logger.info(f"[{worker.state.name}] 账号已停用，忽略手动刷新")
+                    logger.info(f"{worker.account_tag} 账号已停用，忽略手动刷新")
                     continue
                 try:
                     await worker.refresh(rooms, panels=True)
                 except BiliApiError as e:
-                    logger.error(f"[{worker.state.name}] 手动刷新失败: {e}")
+                    logger.error(f"{worker.account_tag} 手动刷新失败: {e}")
             scope = f"{account or '全部账号'}/{len(rooms) if rooms else '全部房间'}"
-            logger.info(f"手动刷新完成：{scope}")
+            logger.info(f"[调度] 手动刷新完成：{scope}")
         finally:
             self._rounding = False
 
@@ -782,7 +787,7 @@ class Scheduler:
                     if "watch" in tasks:
                         worker.ensure_watch()
                 except BiliApiError as e:
-                    logger.error(f"[{worker.state.name}] 本轮失败: {e}")
-            logger.info(f"一轮调度完成：{', '.join(sorted(tasks))}")
+                    logger.error(f"{worker.account_tag} 本轮失败: {e}")
+            logger.info(f"[调度] 一轮调度完成：{', '.join(sorted(tasks))}")
         finally:
             self._rounding = False

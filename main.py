@@ -280,7 +280,7 @@ async def bootstrap_in_background(worker: AccountWorker) -> None:
     try:
         await worker.bootstrap()
     except (BiliApiError, aiohttp.ClientError, TimeoutError) as e:
-        logger.error(f"[{worker.state.name}] 建表失败: {e}")
+        logger.error(f"{worker.account_tag} 建表失败: {e}")
 
 
 @app.patch("/api/accounts/{uid}")
