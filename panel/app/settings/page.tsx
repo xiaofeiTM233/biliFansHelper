@@ -54,16 +54,11 @@ const TASK_MODE_OPTIONS: { value: TaskMode; label: string }[] = [
   { value: "auto", label: "自动" },
   { value: "scheduled", label: "定时" },
 ];
-const TASK_MODE_FIELDS: { task: TaskKey; label: string; sub: string }[] = [
-  { task: "danmaku", label: "弹幕", sub: "仅对未开播房间发送" },
-  { task: "like", label: "点赞", sub: "仅对开播中房间，每日 1 次" },
-  { task: "watch", label: "观看", sub: "仅对开播中房间建立心跳" },
+const TASK_MODE_FIELDS: { task: TaskKey; label: string }[] = [
+  { task: "danmaku", label: "弹幕" },
+  { task: "like", label: "点赞" },
+  { task: "watch", label: "观看" },
 ];
-const MODE_DESC: Record<TaskMode, string> = {
-  manual: "不自动触发",
-  auto: "每轮轮询触发",
-  scheduled: "到达设定时刻触发",
-};
 
 // 与后端 ACCOUNT_OVERRIDE_FIELDS 保持一致，模式、时刻与 interval 只走全局
 const OVERRIDE_NUMBERS: OverrideField[] = [
@@ -226,52 +221,15 @@ function SettingRow({
   );
 }
 
-function PanelHead({ title, extra }: { title: string; extra?: React.ReactNode }) {
-  return (
-    <Flex align="center" gap={8} style={{ padding: "12px 16px", background: "var(--ant-color-fill-quaternary)" }}>
-      <Typography.Text strong>{title}</Typography.Text>
-      {extra ? <span style={{ marginLeft: "auto" }}>{extra}</span> : null}
-    </Flex>
-  );
-}
-
-function Panel({ title, extra, children }: { title: string; extra?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <div style={{ border: "1px solid var(--ant-color-border-secondary)", borderRadius: 8, overflow: "hidden" }}>
-      <PanelHead title={title} extra={extra} />
-      <Flex vertical style={{ padding: "0 16px" }}>
-        {children}
-      </Flex>
-    </div>
-  );
-}
-
-// 定时模式下在卡片内展开时刻输入
-function ModeCard({ task, label, sub }: { task: TaskKey; label: string; sub: string }) {
+// 定时模式下在下方展开时刻输入
+function ModeCard({ task, label }: { task: TaskKey; label: string }) {
   const mode = Form.useWatch(`${task}_mode`) as TaskMode | undefined;
   return (
-    <div
-      style={{
-        border: "1px solid var(--ant-color-border-secondary)",
-        borderRadius: 8,
-        padding: 16,
-        display: "flex",
-        flexDirection: "column",
-        gap: 12,
-      }}
-    >
-      <Flex align="center" gap={10} wrap>
-        <Typography.Text strong>{label}任务</Typography.Text>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          {sub}
-        </Typography.Text>
-      </Flex>
+    <Flex vertical gap={12}>
+      <Typography.Text strong>{label}任务</Typography.Text>
       <Form.Item name={`${task}_mode`} noStyle>
         <Segmented options={TASK_MODE_OPTIONS} block />
       </Form.Item>
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        {mode ? MODE_DESC[mode] : ""}
-      </Typography.Text>
       {mode === "scheduled" ? (
         <Form.Item
           name={`${task}_times`}
@@ -296,7 +254,7 @@ function ModeCard({ task, label, sub }: { task: TaskKey; label: string; sub: str
           />
         </Form.Item>
       ) : null}
-    </div>
+    </Flex>
   );
 }
 
@@ -841,45 +799,41 @@ export default function SettingsPage() {
         </Flex>
       </Flex>
 
-      <Card title="任务触发模式" extra={<Typography.Text type="secondary">仅全局生效，手动执行不受模式限制</Typography.Text>} styles={{ body: { paddingTop: 0 } }}>
-        <Form form={form} layout="vertical" onValuesChange={syncDraft} onBlur={autosave}>
+      <Form form={form} layout="vertical" onValuesChange={syncDraft} onBlur={autosave}>
+        <Flex vertical gap={16}>
+      <Card title="任务触发" extra={<Typography.Text type="secondary">弹幕仅未开播房间，点赞与观看仅开播房间</Typography.Text>} styles={{ body: { paddingTop: 0 } }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16 }}>
             {TASK_MODE_FIELDS.map((field) => (
               <ModeCard key={field.task} {...field} />
             ))}
           </div>
 
-          <div style={{ height: 24 }} />
+      </Card>
 
-          <Panel title="执行参数" extra={<Typography.Text type="secondary">支持按账号覆盖</Typography.Text>}>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 16, padding: "16px 0" }}>
-              <Panel title="弹幕参数" extra={<Tag>未开播时执行</Tag>}>
-                <SettingRow label="弹幕发送间隔" desc="同一房间内连续发送的间隔">
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 16 }}>
+        <Card title="弹幕" styles={{ body: { paddingTop: 0 } }}>
+                <SettingRow label="发送间隔">
                   <NumField name="danmaku_cd" min={0} unit="秒" />
                 </SettingRow>
                 <SettingRow
                   label={
                     <Space size={6}>
-                      单轮发送条数
+                      单轮条数
                       <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.danmaku_count !== cur.danmaku_count}>
                         {({ getFieldValue }) => (getFieldValue("danmaku_count") === 0 ? <Tag color="warning">已关闭</Tag> : null)}
                       </Form.Item>
                     </Space>
                   }
-                  desc="每轮每个房间发送条数，0 表示关闭"
                 >
                   <NumField name="danmaku_count" min={0} unit="条" />
                 </SettingRow>
                 <SettingRow
-                  label="每日弹幕上限"
-                  desc="每个房间每天最多发送条数，与任务面板上限取小，0 表示关闭"
+                  label="每日上限"
+                  desc="与面板上限取小，0 为关闭"
                 >
                   <NumField name="danmaku_total" min={0} unit="条" />
                 </SettingRow>
-              </Panel>
-
-              <Panel title="弹幕内容" extra={<Tag>随机取用</Tag>}>
-                <SettingRow label="文字弹幕" desc="输入后回车添加，发送时与粉丝团表情一起随机取一条">
+                <SettingRow label="文字弹幕" desc="与粉丝团表情一起随机取用">
                   <Form.Item
                     name="danmaku_pool"
                     style={{ marginBottom: 0 }}
@@ -898,7 +852,7 @@ export default function SettingsPage() {
                 </SettingRow>
                 <SettingRow
                   label="粉丝团表情"
-                  desc="按直播间粉丝团表情顺序取第 x~x 个加入随机池，留空表示不使用；序号超出数量时自动截断，无权限的表情自动跳过"
+                  desc="按直播间表情顺序取序号，留空不使用"
                 >
                   <Form.Item
                     name="danmaku_emote_range"
@@ -918,10 +872,10 @@ export default function SettingsPage() {
                     <RangeInput />
                   </Form.Item>
                 </SettingRow>
-              </Panel>
+        </Card>
 
-              <Panel title="点赞与观看参数" extra={<Tag>开播中执行</Tag>}>
-                <SettingRow label="启用点赞" desc="每个开播房间每天上报 1 次">
+        <Card title="点赞与观看" styles={{ body: { paddingTop: 0 } }}>
+                <SettingRow label="启用点赞" desc="每个房间每天 1 次">
                   <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.like_cd !== cur.like_cd}>
                     {({ getFieldValue }) => (
                       <Flex align="center" gap={8}>
@@ -952,16 +906,14 @@ export default function SettingsPage() {
                     </SettingRow>
                   )}
                 </Form.Item>
-                <SettingRow label="观看心跳间隔" desc="每轮心跳的等待时间">
+                <SettingRow label="观看心跳间隔">
                   <NumField name="watchinglive_cd" min={0} unit="秒" />
                 </SettingRow>
-              </Panel>
-            </div>
-          </Panel>
+        </Card>
+      </div>
 
-          <div id="filterBody">
-          <Panel title="过滤与轮询">
-            <SettingRow label="今日亲密度阈值" desc="达标后跳过该牌子，0 表示不限制">
+      <Card title="过滤与轮询" styles={{ body: { paddingTop: 0 } }}>
+            <SettingRow label="今日亲密度阈值" desc="0 为不限制">
               <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.min_intimacy_threshold !== cur.min_intimacy_threshold}>
                 {({ getFieldValue }) => (
                   <Flex align="center" gap={12}>
@@ -980,7 +932,7 @@ export default function SettingsPage() {
                 )}
               </Form.Item>
             </SettingRow>
-            <SettingRow label="白名单" desc="非空时只做名单内主播">
+            <SettingRow label="白名单" desc="非空时只做名单内">
               <Form.Item
                 name="whitelist"
                 noStyle
@@ -996,7 +948,7 @@ export default function SettingsPage() {
                 />
               </Form.Item>
             </SettingRow>
-            <SettingRow label="黑名单" desc="名单内主播一律跳过">
+            <SettingRow label="黑名单">
               <Form.Item
                 name="blacklist"
                 noStyle
@@ -1012,7 +964,7 @@ export default function SettingsPage() {
                 />
               </Form.Item>
             </SettingRow>
-            <SettingRow label="轮询间隔" desc="最小 10 秒，定时任务按此周期检查">
+            <SettingRow label="轮询间隔" desc="最小 10 秒">
               <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.interval !== cur.interval}>
                 {({ getFieldValue }) => (
                   <Flex align="center" gap={12}>
@@ -1034,12 +986,11 @@ export default function SettingsPage() {
                 )}
               </Form.Item>
             </SettingRow>
-          </Panel>
-          </div>
-        </Form>
       </Card>
+        </Flex>
+      </Form>
 
-      <Card title="账号管理" extra={<Typography.Text type="secondary">账号操作即时生效</Typography.Text>} styles={{ body: { paddingTop: 0 } }}>
+      <Card title="账号管理" styles={{ body: { paddingTop: 0 } }}>
         <Form form={draftForm} component={false}>
           <Flex vertical gap={12}>
             <Table<AccountRow>
