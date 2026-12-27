@@ -238,11 +238,9 @@ function LevelCell({ room }: { room: Room }) {
   const percent = room.next_intimacy
     ? Math.min(100, Math.round((room.intimacy / room.next_intimacy) * 100))
     : 0;
-  const lighting = medalLighting(room);
-  const tip =
-    (room.next_intimacy
-      ? `距下一级还需 ${(room.next_intimacy - room.intimacy).toLocaleString()} 亲密度`
-      : "暂无升级进度") + (lighting === "点亮" ? "" : `，牌子${lighting}`);
+  const tip = room.next_intimacy
+    ? `距下一级还需 ${(room.next_intimacy - room.intimacy).toLocaleString()} 亲密度`
+    : "暂无升级进度";
   return (
     <Tooltip title={tip}>
       <Flex vertical gap={6}>
@@ -296,14 +294,11 @@ function FeedCell({ room }: { room: Room }) {
   );
 }
 
-// 开播状态与任务状态合并在一列，点击开播状态可跳转直播间
+// 开播状态与任务状态合并在一列，待做不显示标签，点击开播状态可跳转直播间
 function StatusCell({ room, settings }: { room: Room; settings: Settings | null }) {
   const { token } = theme.useToken();
   const live = room.live_status === 1;
   const st = roomStatus(room, settings);
-  const tip = !room.is_lighted
-    ? "牌子已全灰（未点亮），跳过所有任务"
-    : STATUS_META[st].tip;
   return (
     <Flex align="center" gap={8}>
       <Tooltip title={`${live ? "正在直播" : "当前未开播"}，点击在新标签页打开直播间`}>
@@ -325,12 +320,42 @@ function StatusCell({ room, settings }: { room: Room; settings: Settings | null 
           {live ? "直播中" : "未开播"}
         </Typography.Link>
       </Tooltip>
-      <Tooltip title={tip}>
-        <Tag color={STATUS_META[st].color} style={{ marginInlineEnd: 0 }}>
-          {STATUS_META[st].label}
-        </Tag>
-      </Tooltip>
+      {st !== "pending" && (
+        <Tooltip title={STATUS_META[st].tip}>
+          <Tag color={STATUS_META[st].color} style={{ marginInlineEnd: 0 }}>
+            {STATUS_META[st].label}
+          </Tag>
+        </Tooltip>
+      )}
     </Flex>
+  );
+}
+
+// 牌子点亮状态单独成列：点亮与半灰照常做任务，全灰跳过所有任务，储值情况放在提示里
+function MedalCell({ room }: { room: Room }) {
+  const lighting = medalLighting(room);
+  const color =
+    lighting === "点亮" ? "success" : lighting === "半灰" ? "warning" : "default";
+  const tip =
+    lighting === "全灰"
+      ? "牌子已全灰（未点亮），跳过所有任务"
+      : lighting === "半灰"
+        ? "牌子半灰，任务照常执行"
+        : "牌子正常点亮";
+  const storage = room.reach_free_limit
+    ? "储值已满"
+    : room.free_intimacy > 0
+      ? `已存储亲密度 ${room.free_intimacy}`
+      : "";
+  return (
+    <Tooltip title={[tip, storage].filter(Boolean).join("，")}>
+      <Flex align="center" gap={4}>
+        <Tag color={color} style={{ marginInlineEnd: 0 }}>
+          {lighting}
+        </Tag>
+        {room.reach_free_limit && <Tag style={{ marginInlineEnd: 0 }}>储满</Tag>}
+      </Flex>
+    </Tooltip>
   );
 }
 
@@ -550,6 +575,7 @@ export default function TasksPage() {
     ...(activeAccount === ALL_ACCOUNTS ? accountColumns : []),
     { title: "主播", key: "anchor", width: 220, render: (_, row) => <AnchorCell room={row} /> },
     { title: "等级", key: "level", width: 88, render: (_, row) => <LevelCell room={row} /> },
+    { title: "牌子状态", key: "medal", width: 112, render: (_, row) => <MedalCell room={row} /> },
     { title: "状态", key: "status", width: 130, render: (_, row) => <StatusCell room={row} settings={settings} /> },
     { title: "今日亲密度", key: "feed", width: 144, render: (_, row) => <FeedCell room={row} /> },
     ...TASK_TYPES.map((type) => ({
