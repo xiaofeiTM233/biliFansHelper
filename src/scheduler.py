@@ -208,6 +208,10 @@ class AccountWorker:
         if self.on_change:
             self.on_change()
 
+    def _room_tag(self, room: RoomState) -> str:
+        # 日志里房间统一以「昵称 房间号」标识，只有数字 id 不便对照是哪个主播
+        return f"[{room.nick} {room.room_id}]" if room.nick else f"[房间 {room.room_id}]"
+
     async def bootstrap(self) -> None:
         # 固定流程：登录验证 → panel 建档 → 任务面板执行前按需拉取
         # 已有当日缓存时只跳过登录验证，panel 仍重拉一次以取得开播状态，开播状态不从缓存恢复
@@ -242,7 +246,7 @@ class AccountWorker:
             )
         except (TimeoutError, BiliApiError, aiohttp.ClientError) as e:
             logger.warning(
-                f"[{self.state.name}] 任务面板查询失败 room={room.room_id}: {e}"
+                f"[{self.state.name}]{self._room_tag(room)} 任务面板查询失败: {e}"
             )
             return False
         self.state.apply_task_panel(room.room_id, panel)
@@ -347,14 +351,14 @@ class AccountWorker:
                     await self.api.send_danmaku(room.room_id, msg, retry_msg)
                 except BiliApiError as e:
                     logger.warning(
-                        f"[{self.state.name}] 弹幕发送失败 room={room.room_id}: {e}"
+                        f"[{self.state.name}]{self._room_tag(room)} 弹幕发送失败: {e}"
                     )
                     break
                 sent += 1
                 await asyncio.sleep(self.settings.danmaku_cd)
             if sent:
                 logger.info(
-                    f"[{self.state.name}] 弹幕已执行 room={room.room_id} 本轮 {sent} 条"
+                    f"[{self.state.name}]{self._room_tag(room)} 弹幕已执行 本轮 {sent} 条"
                 )
             # 发送后本地累加进度，下一轮弹幕时刻按剩余条数补发，避免重复发送
             progress.got = min(progress.limit, progress.got + sent)
@@ -415,14 +419,14 @@ class AccountWorker:
             try:
                 await self.api.like_interact_v3(room.room_id, room.anchor_id, self.uid)
             except (TimeoutError, BiliApiError, aiohttp.ClientError) as e:
-                logger.error(f"[{self.state.name}] 点赞失败 room={room.room_id}: {e}")
+                logger.error(f"[{self.state.name}]{self._room_tag(room)} 点赞失败: {e}")
                 room.like_reported = True
                 self._touch()
                 return False
         # 发出即记为已上报，当天不再重复，结果由独立任务延后复检
         room.like_reported = True
         self._touch()
-        logger.info(f"[{self.state.name}] 点赞已执行 room={room.room_id}")
+        logger.info(f"[{self.state.name}]{self._room_tag(room)} 点赞已执行")
         self.like_checks[room.room_id] = asyncio.create_task(
             self._check_like_result(room)
         )
@@ -438,10 +442,10 @@ class AccountWorker:
             if not await self._fetch_task_panel(room):
                 return
             if room.tasks.get("like", TaskProgress(done=True)).done:
-                logger.info(f"[{self.state.name}] 点赞已确认完成 room={room.room_id}")
+                logger.info(f"[{self.state.name}]{self._room_tag(room)} 点赞已确认完成")
             else:
                 logger.error(
-                    f"[{self.state.name}] 点赞后面板未显示完成 room={room.room_id}"
+                    f"[{self.state.name}]{self._room_tag(room)} 点赞后面板未显示完成"
                 )
         finally:
             # 同一房间若已登记新的复检任务，只清理指向自身的登记
@@ -488,7 +492,7 @@ class AccountWorker:
             detail = await self.api.get_info_by_room(room.room_id)
         except BiliApiError as e:
             logger.warning(
-                f"[{self.state.name}] 房间详情获取失败 room={room.room_id}: {e}"
+                f"[{self.state.name}]{self._room_tag(room)} 房间详情获取失败: {e}"
             )
             return
         info = detail.get("room_info", {})
@@ -504,11 +508,11 @@ class AccountWorker:
             await self.api.mobile_entry(session)
         except (BiliApiError, HeartbeatSignUnavailable) as e:
             logger.warning(
-                f"[{self.state.name}] 心跳入口包失败 room={room.room_id}: {e}"
+                f"[{self.state.name}]{self._room_tag(room)} 心跳入口包失败: {e}"
             )
             return
         logger.info(
-            f"[{self.state.name}] 观看会话建立 room={room.room_id} "
+            f"[{self.state.name}]{self._room_tag(room)} 观看会话建立 "
             f"interval={session.heartbeat_interval}"
         )
         while True:
@@ -529,7 +533,7 @@ class AccountWorker:
                 if e.code in (1012001, 1012002, 1012003):
                     # 101200x 为服务端终止会话的业务码（如 1012002 时间戳校验失败），非风控
                     logger.warning(
-                        f"[{self.state.name}] 心跳终止 room={room.room_id}: {e}"
+                        f"[{self.state.name}]{self._room_tag(room)} 心跳终止: {e}"
                     )
                     break
                 raise
