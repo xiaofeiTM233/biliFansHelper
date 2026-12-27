@@ -52,6 +52,29 @@ def main_fn() -> None:
         client.put("/api/settings", json={"like_cd": 2})
         assert client.put("/api/settings", json={"nope": 1}).status_code == 400
 
+        # 粉丝团表情区间：非法序号 422；文字池与区间互相依赖，同一次提交先清文字池后设区间应成功
+        assert (
+            client.put(
+                "/api/settings", json={"danmaku_emote_range": [5, 1]}
+            ).status_code
+            == 422
+        )
+        cleared = client.put(
+            "/api/settings", json={"danmaku_pool": [], "danmaku_emote_range": [1, 2]}
+        ).json()
+        assert cleared["danmaku_pool"] == [] and cleared["danmaku_emote_range"] == [
+            1,
+            2,
+        ]
+        assert (
+            client.put("/api/settings", json={"danmaku_emote_range": []}).status_code
+            == 422
+        )
+        client.put(
+            "/api/settings",
+            json={"danmaku_pool": ["[花]", "[比心]"], "danmaku_emote_range": []},
+        )
+
         # 三任务模式与定时时刻：默认手动，模式枚举与时刻格式受校验
         for task in ("danmaku", "like", "watch"):
             assert settings[f"{task}_mode"] == "manual", f"{task} 默认应为手动"

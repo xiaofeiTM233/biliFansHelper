@@ -10,7 +10,13 @@ from datetime import time as dtime
 import aiohttp
 from pydantic import BaseModel, Field, ValidationError
 
-from .api import BiliApi, BiliApiError, HeartbeatSession, HeartbeatSignUnavailable
+from .api import (
+    BiliApi,
+    BiliApiError,
+    Danmaku,
+    HeartbeatSession,
+    HeartbeatSignUnavailable,
+)
 from .config import _TASK_MODES, Settings
 from .log import logger
 from .state_cache import load_state, save_state
@@ -185,6 +191,8 @@ class AccountWorker:
         self.watch_tasks: dict[int, asyncio.Task] = {}
         self.like_tasks: dict[int, asyncio.Task] = {}
         self.status_tasks: dict[int, asyncio.Task] = {}
+        # 各房间粉丝团表情按天缓存，缓存项为 (日期, 区间内可用表情)，跨天后重拉以反映牌子等级变化
+        self.emotes: dict[int, tuple[str, list[Danmaku]]] = {}
         # 状态变更回调由调度器注入，用于标记状态表待落盘
         self.on_change: Callable[[], None] | None = None
         # 启动时是否已从本地缓存恢复状态表
@@ -328,9 +336,44 @@ class AccountWorker:
             else:
                 await self._fetch_task_panel(room)
 
-    def _pick_danmaku(self) -> tuple[str, str]:
+    async def _danmaku_pool(self, room: RoomState) -> list[Danmaku]:
+        # 弹幕内容池为文字池加上该房间区间内的粉丝团表情，表情为空时仅剩文字
+        pool = [Danmaku(m) for m in self.settings.danmaku_pool]
+        pool.extend(await self._room_emotes(room))
+        return pool
+
+    async def _room_emotes(self, room: RoomState) -> list[Danmaku]:
+        # 粉丝团表情按设置区间取该房间表情包对应序号，序号从 1 起含两端；拉取失败只记录并退回文字池
+        start, end = self.settings.danmaku_emote_range or (0, 0)
+        if start == 0:
+            return []
+        today = date.today().isoformat()
+        cached = self.emotes.get(room.room_id)
+        if cached and cached[0] == today:
+            return cached[1]
+        try:
+            pack = await self.api.get_room_emoticons(room.room_id)
+        except (TimeoutError, BiliApiError, aiohttp.ClientError) as e:
+            logger.warning(
+                f"{self.account_tag}{self._room_tag(room)} 粉丝团表情拉取失败: {e}"
+            )
+            return []
+        # 序号按表情包内全部表情计算以对齐客户端面板，无权限的表情不进入随机池
+        picked = [
+            Danmaku(emo["emoticon_unique"], emote=True)
+            for emo in pack[start - 1 : end]
+            if emo.get("emoticon_unique") and emo.get("perm", 1) == 1
+        ]
+        if not picked:
+            logger.warning(
+                f"{self.account_tag}{self._room_tag(room)} 第 {start}~{end} 个粉丝团表情不存在或不可用，仅发送文字弹幕"
+            )
+        self.emotes[room.room_id] = (today, picked)
+        return picked
+
+    @staticmethod
+    def _pick_danmaku(pool: list[Danmaku]) -> tuple[Danmaku, Danmaku]:
         # 正文与软拦截重试各取一条，池内多于一条时重试换用不同内容以提高通过率
-        pool = self.settings.danmaku_pool
         msg = random.choice(pool)
         others = [m for m in pool if m != msg]
         return msg, random.choice(others) if others else msg
@@ -362,13 +405,18 @@ class AccountWorker:
             progress = room.tasks.get("sendDanmu")
             if progress is None or progress.done:
                 continue
+            pool = await self._danmaku_pool(room)
+            if not pool:
+                logger.warning(
+                    f"{self.account_tag}{self._room_tag(room)} 无可用弹幕内容，跳过"
+                )
+                continue
             sent = 0
             # 每日发送量取用户上限与面板上限中较小者，已发条数以面板进度为准
             remaining = min(self.settings.danmaku_total, progress.limit) - progress.got
             for _ in range(min(self.settings.danmaku_count, max(remaining, 0))):
                 try:
-                    msg, retry_msg = self._pick_danmaku()
-                    await self.api.send_danmaku(room.room_id, msg, retry_msg)
+                    await self.api.send_danmaku(room.room_id, *self._pick_danmaku(pool))
                 except BiliApiError as e:
                     logger.warning(
                         f"{self.account_tag}{self._room_tag(room)} 弹幕发送失败: {e}"

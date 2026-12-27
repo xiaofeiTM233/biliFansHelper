@@ -7,6 +7,7 @@ import string
 import time
 import uuid
 from collections.abc import AsyncGenerator
+from dataclasses import dataclass
 from urllib.parse import urlencode
 
 import aiohttp
@@ -48,6 +49,17 @@ class BiliApiError(Exception):
 
 class HeartbeatSignUnavailable(Exception):
     pass
+
+
+# 通用表情包的包名，直播间表情包里其余包都算该房间的粉丝团表情
+COMMON_EMOTE_PACKAGES = frozenset({"通用表情", "emoji"})
+
+
+@dataclass(frozen=True)
+class Danmaku:
+    # 弹幕内容：文字直接作为 msg；粉丝团表情走大表情协议，msg 填 emoticon_unique 并附带 dm_type
+    msg: str
+    emote: bool = False
 
 
 def app_sign(params: dict) -> dict:
@@ -216,23 +228,35 @@ class BiliApi:
 
     # ---------- 执行类 ----------
 
-    async def send_danmaku(self, room_id: int, msg: str, retry_msg: str) -> str:
-        # 凭证在 URL 签名，弹幕内容在 body；code 0 但 message 非空属软拦截，换池内另一条重发
-        url = f"{LIVE_API}/xlive/app-room/v1/dM/sendmsg"
-        params = self._signed({})
+    def _danmaku_body(self, room_id: int, content: Danmaku) -> dict:
+        # 凭证在 URL 签名，弹幕内容在 body；大表情需要 dm_type 标识，服务端按 emoticon_unique 识别
         body = {
             "cid": room_id,
-            "msg": msg,
+            "msg": content.msg,
             "rnd": int(time.time()),
             "color": "16777215",
             "fontsize": "25",
         }
-        payload = await self._request("POST", url, params=params, data=body)
+        if content.emote:
+            body["dm_type"] = "1"
+        return body
+
+    async def send_danmaku(self, room_id: int, content: Danmaku, retry: Danmaku) -> str:
+        # code 0 但 message 非空属软拦截，换池内另一条重发
+        url = f"{LIVE_API}/xlive/app-room/v1/dM/sendmsg"
+        payload = await self._request(
+            "POST",
+            url,
+            params=self._signed({}),
+            data=self._danmaku_body(room_id, content),
+        )
         if payload.get("message"):
-            body["msg"] = retry_msg
             await asyncio.sleep(3)
             payload = await self._request(
-                "POST", url, params=self._signed({}), data=body
+                "POST",
+                url,
+                params=self._signed({}),
+                data=self._danmaku_body(room_id, retry),
             )
         return json.loads(payload["data"]["mode_info"]["extra"])["content"]
 
@@ -318,6 +342,20 @@ class BiliApi:
         payload = await self._request("GET", url, params=params)
         data = payload.get("data") or {}
         return data.get("list") or []
+
+    async def get_room_emoticons(self, room_id: int) -> list[dict]:
+        # 直播间表情包：web 接口对 APP 签名同样放行，platform 取 pc 以得到按包分组的列表结构
+        # 通用包与无权限包跳过，其余包内表情按顺序拼成该房间的粉丝团表情列表
+        url = f"{LIVE_API}/xlive/web-ucenter/v2/emoticon/GetEmoticons"
+        params = self._signed({"platform": "pc", "room_id": room_id})
+        payload = await self._request("GET", url, params=params)
+        packages = (payload.get("data") or {}).get("data")
+        emoticons: list[dict] = []
+        for pkg in packages if isinstance(packages, list) else []:
+            if pkg.get("pkg_name") in COMMON_EMOTE_PACKAGES or pkg.get("pkg_perm") == 0:
+                continue
+            emoticons.extend(pkg.get("emoticons") or [])
+        return emoticons
 
     async def get_activated_medal_info(self, room_id: int, target_id: int) -> dict:
         # 任务面板：有粉丝牌即可查，与佩戴状态无关；APP 签名直调

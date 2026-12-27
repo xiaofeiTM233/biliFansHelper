@@ -214,14 +214,17 @@ async def get_settings() -> dict:
 
 @app.put("/api/settings")
 async def update_settings(patch: dict) -> dict:
-    # 部分字段更新，赋值即触发 pydantic 校验
+    # 部分字段更新：先按合并后的完整配置校验，通过后再逐项赋值，失败时不留下半更新状态
+    unknown = [key for key in patch if key not in Settings.model_fields]
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"未知配置项: {', '.join(unknown)}")
     try:
-        for key, value in patch.items():
-            if key not in Settings.model_fields:
-                raise HTTPException(status_code=400, detail=f"未知配置项: {key}")
-            setattr(scheduler.settings, key, value)
+        merged = Settings(**{**scheduler.settings.model_dump(), **patch})
     except ValidationError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
+    # 清空类取值最后赋值，文字池与表情区间互相依赖时中间状态仍满足至少配置一项
+    for key in sorted(patch, key=lambda k: not patch[k]):
+        setattr(scheduler.settings, key, getattr(merged, key))
     save_settings(scheduler.settings)
     scheduler.refresh_settings()
     return scheduler.settings.model_dump()

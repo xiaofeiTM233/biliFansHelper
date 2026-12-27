@@ -28,4 +28,35 @@ try:
 except ValueError:
     pass
 
+# 粉丝团表情区间只接受空或两个不小于 1 的递增序号，文字池与区间至少配置一项
+assert settings.danmaku_emote_range == [], "表情区间默认应为空"
+for bad_range in ([0, 3], [2], [5, 1], [1, 2, 3]):
+    try:
+        Settings(**{**settings.model_dump(), "danmaku_emote_range": bad_range})
+        raise AssertionError(f"非法表情区间未被拦截: {bad_range}")
+    except ValueError:
+        pass
+assert Settings(
+    **{**settings.model_dump(), "danmaku_emote_range": [2, 5]}
+).danmaku_emote_range == [2, 5]
+assert Settings(
+    **{**settings.model_dump(), "danmaku_pool": [" [花] ", "[花]", ""]}
+).danmaku_pool == ["[花]"]
+try:
+    Settings(**{**settings.model_dump(), "danmaku_pool": []})
+    raise AssertionError("文字池与表情区间都为空未被拦截")
+except ValueError:
+    pass
+assert (
+    Settings(
+        **{**settings.model_dump(), "danmaku_pool": [], "danmaku_emote_range": [1, 1]}
+    ).danmaku_pool
+    == []
+)
+try:
+    settings.danmaku_pool = []
+    raise AssertionError("赋值清空文字池未被拦截")
+except ValueError:
+    pass
+
 print("verify config: OK")

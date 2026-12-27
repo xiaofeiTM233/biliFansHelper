@@ -30,8 +30,10 @@ import type { ColumnsType } from "antd/es/table";
 type ListField = "whitelist" | "blacklist";
 type TimesField = "danmaku_times" | "like_times" | "watch_times";
 
-// 时刻在表单中以标签数组编辑，提交时校验格式
-type FormValues = Omit<Settings, TimesField> & Record<TimesField, string[]>;
+// 时刻在表单中以标签数组编辑，提交时校验格式；序号区间以两端可空的数组编辑，提交时归一
+type FormValues = Omit<Settings, TimesField | "danmaku_emote_range"> & Record<TimesField, string[]> & {
+  danmaku_emote_range: (number | null)[];
+};
 
 type TaskKey = "danmaku" | "like" | "watch";
 
@@ -89,6 +91,7 @@ const FIELD_LABELS: Record<string, string> = {
   danmaku_count: "单轮弹幕",
   danmaku_total: "弹幕上限",
   danmaku_pool: "弹幕内容",
+  danmaku_emote_range: "粉丝团表情",
   watchinglive_cd: "心跳间隔",
   min_intimacy_threshold: "亲密度阈值",
   whitelist: "白名单",
@@ -128,7 +131,15 @@ function toSettings(values: FormValues): Settings {
     like_times: [...values.like_times].map(normalizeTime).filter(Boolean).sort(),
     watch_times: [...values.watch_times].map(normalizeTime).filter(Boolean).sort(),
     danmaku_pool: [...new Set((values.danmaku_pool ?? []).map((s) => s.trim()).filter(Boolean))],
+    danmaku_emote_range: toRange(values.danmaku_emote_range),
   };
+}
+
+// 区间两端都为不小于 1 的整数且止不小于起才生效，否则视为未配置
+function toRange(value: (number | null)[] | undefined): number[] {
+  const [start, end] = value ?? [];
+  if (start && end && start >= 1 && end >= start) return [start, end];
+  return [];
 }
 
 // 接受 H:MM 与 HH:MM，其余格式丢弃
@@ -166,6 +177,7 @@ function changedKeys(draft: FormValues, saved: Settings): string[] {
     "danmaku_count",
     "danmaku_total",
     "danmaku_pool",
+    "danmaku_emote_range",
     "watchinglive_cd",
     "min_intimacy_threshold",
     "whitelist",
@@ -293,6 +305,24 @@ function NumField({ name, min, unit }: { name: keyof Settings; min: number; unit
     <Form.Item name={name} noStyle rules={[{ required: true, message: "请填写数值" }]}>
       <InputNumber min={min} addonAfter={unit} style={{ width: 160 }} />
     </Form.Item>
+  );
+}
+
+// 序号区间控件：值为 [起, 止]，任一端清空后以 null 占位，由提交时的归一与校验处理
+function RangeInput({ value, onChange }: { value?: (number | null)[]; onChange?: (value: (number | null)[]) => void }) {
+  const update = (index: number, item: number | null) => {
+    const next: (number | null)[] = [value?.[0] ?? null, value?.[1] ?? null];
+    next[index] = item;
+    onChange?.(next);
+  };
+  return (
+    <Flex align="center" gap={8}>
+      <span>第</span>
+      <InputNumber min={1} precision={0} value={value?.[0] ?? null} onChange={(item) => update(0, item)} placeholder="起" style={{ width: 96 }} />
+      <span>~</span>
+      <InputNumber min={1} precision={0} value={value?.[1] ?? null} onChange={(item) => update(1, item)} placeholder="止" style={{ width: 96 }} />
+      <span>个</span>
+    </Flex>
   );
 }
 
@@ -846,18 +876,46 @@ export default function SettingsPage() {
                 >
                   <NumField name="danmaku_total" min={0} unit="条" />
                 </SettingRow>
-                <SettingRow label="弹幕内容" desc="发送时从中随机取一条，输入后回车添加，至少保留一条">
+              </Panel>
+
+              <Panel title="弹幕内容" extra={<Tag>随机取用</Tag>}>
+                <SettingRow label="文字弹幕" desc="输入后回车添加，发送时与粉丝团表情一起随机取一条">
                   <Form.Item
                     name="danmaku_pool"
                     style={{ marginBottom: 0 }}
+                    dependencies={["danmaku_emote_range"]}
                     rules={[
                       {
                         validator: (_, value: string[]) =>
-                          (value ?? []).some((s) => s.trim()) ? Promise.resolve() : Promise.reject(new Error("至少填写一条弹幕")),
+                          (value ?? []).some((s) => s.trim()) || toRange(form.getFieldValue("danmaku_emote_range")).length
+                            ? Promise.resolve()
+                            : Promise.reject(new Error("文字弹幕与粉丝团表情区间至少配置一项")),
                       },
                     ]}
                   >
                     <Select mode="tags" placeholder="输入弹幕后回车" open={false} suffixIcon={null} style={{ width: 320 }} />
+                  </Form.Item>
+                </SettingRow>
+                <SettingRow
+                  label="粉丝团表情"
+                  desc="按直播间粉丝团表情顺序取第 x~x 个加入随机池，留空表示不使用；序号超出数量时自动截断，无权限的表情自动跳过"
+                >
+                  <Form.Item
+                    name="danmaku_emote_range"
+                    style={{ marginBottom: 0 }}
+                    dependencies={["danmaku_pool"]}
+                    rules={[
+                      {
+                        validator: (_, value: (number | null)[]) => {
+                          const [start, end] = value ?? [];
+                          if (start == null && end == null) return Promise.resolve();
+                          if (start != null && end != null && start >= 1 && end >= start) return Promise.resolve();
+                          return Promise.reject(new Error("请填写完整的起止序号，且止序号不小于起序号"));
+                        },
+                      },
+                    ]}
+                  >
+                    <RangeInput />
                   </Form.Item>
                 </SettingRow>
               </Panel>

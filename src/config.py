@@ -5,7 +5,7 @@ import tempfile
 import time
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .paths import BASE_DIR
 
@@ -35,8 +35,10 @@ class Settings(BaseModel):
     danmaku_cd: int = Field(default=10, ge=0)
     danmaku_count: int = Field(default=5, ge=0)
     danmaku_total: int = Field(default=10, ge=0)
-    # 弹幕内容池，发送时随机取一条，池子只走全局不进账号级覆盖
+    # 弹幕文字池，发送时与粉丝团表情一起随机取，只走全局不进账号级覆盖
     danmaku_pool: list[str] = Field(default_factory=lambda: ["[花]", "[比心]"])
+    # 粉丝团表情序号区间 [起, 止]，从 1 起含两端，按直播间表情包顺序取，为空表示不使用
+    danmaku_emote_range: list[int] = Field(default_factory=list)
     watchinglive_cd: int = Field(default=60, ge=0)
     # 亲密度阈值：今日亲密度达到该值的牌子跳过，0 表示全部执行
     min_intimacy_threshold: int = Field(default=0, ge=0)
@@ -64,11 +66,27 @@ class Settings(BaseModel):
     @field_validator("danmaku_pool")
     @classmethod
     def _check_pool(cls, pool: list[str]) -> list[str]:
-        # 去空白与重复并保持原顺序，空池会让弹幕任务无从取词，直接拒绝
-        cleaned = list(dict.fromkeys(m.strip() for m in pool if m.strip()))
-        if not cleaned:
-            raise ValueError("弹幕内容至少保留一条")
-        return cleaned
+        # 去空白与重复并保持原顺序；允许清空，由模型级校验保证与表情区间至少配置一项
+        return list(dict.fromkeys(m.strip() for m in pool if m.strip()))
+
+    @field_validator("danmaku_emote_range")
+    @classmethod
+    def _check_emote_range(cls, emote_range: list[int]) -> list[int]:
+        # 只接受空或 [起, 止]，序号从 1 起且止不小于起，避免区间切片出现负长度
+        if not emote_range:
+            return []
+        if len(emote_range) != 2 or any(i < 1 for i in emote_range):
+            raise ValueError("粉丝团表情区间应为两个不小于 1 的序号")
+        if emote_range[0] > emote_range[1]:
+            raise ValueError("粉丝团表情区间止序号不应小于起序号")
+        return emote_range
+
+    @model_validator(mode="after")
+    def _check_danmaku_sources(self) -> "Settings":
+        # 文字池与表情区间都为空时弹幕无从取词
+        if not self.danmaku_pool and not self.danmaku_emote_range:
+            raise ValueError("弹幕内容与粉丝团表情区间至少配置一项")
+        return self
 
     def task_mode(self, task: str) -> TaskMode:
         return getattr(self, f"{task}_mode")

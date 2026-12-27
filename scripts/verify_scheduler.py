@@ -31,6 +31,10 @@ class StubApi:
         self.liked_rooms = set()
         self.drop_like_rooms = set()
         self.fail_like_rooms = set()
+        # 各房间粉丝团表情包打桩数据与拉取计数，fail_emote_rooms 内的房间拉取抛错
+        self.emoticons = {}
+        self.emote_calls = 0
+        self.fail_emote_rooms = set()
 
     async def login_verify(self):
         self.login_calls += 1
@@ -67,9 +71,15 @@ class StubApi:
             ],
         }
 
-    async def send_danmaku(self, room_id, msg, retry_msg):
-        self.danmaku_sent.append((room_id, msg))
-        return msg
+    async def get_room_emoticons(self, room_id):
+        self.emote_calls += 1
+        if room_id in self.fail_emote_rooms:
+            raise BiliApiError(-352, "鉴权无效")
+        return self.emoticons.get(room_id, [])
+
+    async def send_danmaku(self, room_id, content, retry):
+        self.danmaku_sent.append((room_id, content))
+        return content.msg
 
     async def like_interact_v3(self, room_id, anchor_id, uid):
         self.likes.append((room_id, uid))
@@ -245,6 +255,65 @@ async def main() -> None:
     worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2, danmaku_total=0)
     await worker.run_danmaku(room_ids={100}, manual=True)
     assert stub.danmaku_sent == [], "每日上限为 0 应视为关闭"
+    worker.settings = settings
+
+    # 粉丝团表情按区间取该房间表情包序号：区间内可用表情与文字池一起随机，无权限与区间外的表情不进池
+    stub.emoticons[100] = [
+        {"emoticon_unique": "room_100_1", "perm": 0},
+        {"emoticon_unique": "room_100_2", "perm": 1},
+        {"emoticon_unique": "room_100_3"},
+        {"emoticon_unique": "room_100_4", "perm": 1},
+    ]
+    worker.settings = Settings(
+        like_cd=0,
+        danmaku_cd=0,
+        danmaku_count=20,
+        danmaku_total=20,
+        danmaku_pool=[],
+        danmaku_emote_range=[2, 3],
+    )
+    progress.done, progress.got, progress.limit = False, 0, 20
+    stub.danmaku_sent.clear()
+    stub.emote_calls = 0
+    await worker.run_danmaku(room_ids={100}, manual=True)
+    sent = [content for _, content in stub.danmaku_sent]
+    assert len(sent) == 20 and {c.msg for c in sent} == {"room_100_2", "room_100_3"}, (
+        sent
+    )
+    assert all(c.emote for c in sent), "粉丝团表情应按大表情协议发送"
+    assert stub.emote_calls == 1, "同一房间同日应只拉取一次表情包"
+
+    # 表情拉取失败时退回文字池，失败结果不缓存以便下轮重试
+    worker.emotes.clear()
+    worker.settings = Settings(
+        like_cd=0,
+        danmaku_cd=0,
+        danmaku_count=2,
+        danmaku_pool=["[花]"],
+        danmaku_emote_range=[1, 1],
+    )
+    progress.done, progress.got = False, 0
+    stub.fail_emote_rooms.add(100)
+    stub.danmaku_sent.clear()
+    await worker.run_danmaku(room_ids={100}, manual=True)
+    assert [c.msg for _, c in stub.danmaku_sent] == ["[花]", "[花]"], (
+        "表情拉取失败应退回文字池"
+    )
+    assert 100 not in worker.emotes, "拉取失败不应写入缓存"
+    stub.fail_emote_rooms.clear()
+
+    # 区间内没有可用表情且文字池为空时无从取词，跳过该房间
+    worker.settings = Settings(
+        like_cd=0,
+        danmaku_cd=0,
+        danmaku_count=2,
+        danmaku_pool=[],
+        danmaku_emote_range=[9, 12],
+    )
+    progress.done, progress.got = False, 0
+    stub.danmaku_sent.clear()
+    await worker.run_danmaku(room_ids={100}, manual=True)
+    assert stub.danmaku_sent == [], "区间内无可用表情且文字池为空时应跳过"
     worker.settings = settings
 
     # 同日缓存恢复：开播状态不随缓存恢复，bootstrap 跳过登录验证但仍重拉 panel 与关注页

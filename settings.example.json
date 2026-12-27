@@ -4,6 +4,7 @@
   "danmaku_count": 5,
   "danmaku_total": 10,
   "danmaku_pool": ["[花]", "[比心]"],
+  "danmaku_emote_range": [],
   "watchinglive": true,
   "watchinglive_cd": 60,
   "min_intimacy_threshold": 0,
