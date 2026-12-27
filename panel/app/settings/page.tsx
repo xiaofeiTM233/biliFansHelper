@@ -43,6 +43,9 @@ type OverrideField = { name: keyof Settings; label: string; min: number; unit?: 
 type DraftRow = Account & { draftId: number };
 type AccountRow = Account | DraftRow;
 
+// 观看顺序里每个房间固定观看的分钟数，与后端 WATCH_ORDER_MINUTES 一致
+const WATCH_ORDER_MINUTES = 150;
+
 const DRAFTS_SUBMIT = "drafts:submit";
 const draftField = (draftId: number) => `draft_${draftId}`;
 const draftKey = (draftId: number) => `draft-${draftId}`;
@@ -127,6 +130,7 @@ function toSettings(values: FormValues): Settings {
     watch_times: [...values.watch_times].map(normalizeTime).filter(Boolean).sort(),
     danmaku_pool: [...new Set((values.danmaku_pool ?? []).map((s) => s.trim()).filter(Boolean))],
     danmaku_emote_range: toRange(values.danmaku_emote_range),
+    watch_order_rooms: [...new Set((values.watch_order_rooms ?? []).map(Number).filter((n) => n > 0))],
   };
 }
 
@@ -254,6 +258,30 @@ function ModeCard({ task, label }: { task: TaskKey; label: string }) {
           />
         </Form.Item>
       ) : null}
+    </Flex>
+  );
+}
+
+// 观看顺序时间表：按开始时刻与房间列表推算每个房间的观看区间与结束时刻，跨天时标注
+function WatchOrderPlan() {
+  const start = Form.useWatch("watch_order_start") as string | undefined;
+  const rooms = (Form.useWatch("watch_order_rooms") as number[] | undefined) ?? [];
+  const time = normalizeTime(start ?? "");
+  if (!time || rooms.length === 0) return null;
+  const base = Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+  const total = base + WATCH_ORDER_MINUTES * rooms.length;
+  const clock = (minutes: number) =>
+    `${String(Math.floor(minutes / 60) % 24).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+  return (
+    <Flex vertical gap={4} style={{ padding: "14px 0" }}>
+      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+        结束时间 {clock(total)}{total >= 1440 ? "（次日）" : ""}
+      </Typography.Text>
+      {rooms.map((room, index) => (
+        <Typography.Text key={`${room}-${index}`} type="secondary" style={{ fontSize: 12 }}>
+          {index + 1}. 房间 {room}　{clock(base + WATCH_ORDER_MINUTES * index)}~{clock(base + WATCH_ORDER_MINUTES * (index + 1))}
+        </Typography.Text>
+      ))}
     </Flex>
   );
 }
@@ -801,7 +829,7 @@ export default function SettingsPage() {
 
       <Form form={form} layout="vertical" onValuesChange={syncDraft} onBlur={autosave}>
         <Flex vertical gap={16}>
-      <Card title="任务触发" extra={<Typography.Text type="secondary">弹幕仅未开播房间，点赞与观看仅开播房间</Typography.Text>} styles={{ body: { paddingTop: 0 } }}>
+      <Card title="任务触发" extra={<Typography.Text type="secondary">弹幕仅未开播房间；点赞仅开播房间；观看按顺序单线程进行</Typography.Text>} styles={{ body: { paddingTop: 0 } }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16 }}>
             {TASK_MODE_FIELDS.map((field) => (
               <ModeCard key={field.task} {...field} />
@@ -911,6 +939,49 @@ export default function SettingsPage() {
                 </SettingRow>
         </Card>
       </div>
+
+      <Card title="观看顺序" styles={{ body: { paddingTop: 0 } }}>
+            <SettingRow label="开始时间" desc="每天从此时刻起依次观看，每个房间 150 分钟">
+              <Form.Item
+                name="watch_order_start"
+                noStyle
+                rules={[
+                  {
+                    validator: (_, value: string) =>
+                      !value || normalizeTime(value)
+                        ? Promise.resolve()
+                        : Promise.reject(new Error("时刻格式应为 HH:MM")),
+                  },
+                ]}
+              >
+                <Input placeholder="HH:MM，留空不启用" style={{ width: 160 }} />
+              </Form.Item>
+            </SettingRow>
+            <SettingRow label="观看房间" desc="按填写顺序依次观看">
+              <Form.Item
+                name="watch_order_rooms"
+                noStyle
+                rules={[
+                  {
+                    validator: (_, v: string[]) =>
+                      (v ?? []).every((t) => /^\d+$/.test(String(t)))
+                        ? Promise.resolve()
+                        : Promise.reject(new Error("请输入数字房间号")),
+                  },
+                ]}
+              >
+                <Select
+                  mode="tags"
+                  placeholder="输入房间号，回车确认"
+                  tokenSeparators={[",", "，", " "]}
+                  open={false}
+                  suffixIcon={null}
+                  style={{ width: 420, maxWidth: "100%" }}
+                />
+              </Form.Item>
+            </SettingRow>
+            <WatchOrderPlan />
+      </Card>
 
       <Card title="过滤与轮询" styles={{ body: { paddingTop: 0 } }}>
             <SettingRow label="今日亲密度阈值" desc="0 为不限制">

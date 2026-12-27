@@ -37,6 +37,11 @@ class StubApi:
         self.emoticons = {}
         self.emote_calls = 0
         self.fail_emote_rooms = set()
+        self.buvid = "XU" + "0" * 35
+        # 心跳打桩：记录每包的房间与序号，beats_per_room 内的房间发满指定包数后面板显示观看完成
+        self.beats = []
+        self.beats_per_room = {}
+        self.watched = {}
 
     async def login_verify(self):
         self.login_calls += 1
@@ -72,7 +77,7 @@ class StubApi:
                 {
                     "jump_type": "watchLive",
                     "sub_title": "每日上限 0/10",
-                    "is_done": False,
+                    "is_done": self.watched.get(room_id, 0) >= self.beats_per_room.get(room_id, 3),
                 },
             ],
         }
@@ -93,6 +98,21 @@ class StubApi:
             raise BiliApiError(-352, "鉴权无效")
         if room_id not in self.drop_like_rooms:
             self.liked_rooms.add(room_id)
+
+    async def get_info_by_room(self, room_id):
+        return {"room_info": {"parent_area_id": 6, "area_id": 283, "up_session": ""}}
+
+    async def mobile_entry(self, session):
+        session.secret_key = "stub-key"
+        session.secret_rule = [1]
+        session.heartbeat_interval = 60
+        session.entry_timestamp = 1_700_000_000
+
+    async def mobile_heart_beat(self, session):
+        session.next_beat()
+        self.beats.append((session.room_id, session.seq_id))
+        self.watched[session.room_id] = self.watched.get(session.room_id, 0) + 1
+        return {"timestamp": session.timestamp + session.watch_time}
 
 
 async def main() -> None:
@@ -283,6 +303,41 @@ async def main() -> None:
     # 等本次点赞登记的状态刷新跑完，避免它重拉面板覆盖下一个用例手动设置的进度
     await worker.status_tasks[100]
     stub.full_rooms.clear()
+
+    # 观看串行：同一时刻只保持一个会话，第一个房间面板完成后才轮到第二个
+    stub.watched.clear()
+    stub.beats_per_room = {100: 2, 200: 2}
+    stub.beats.clear()
+    worker.settings = Settings(
+        like_cd=0, danmaku_cd=0, danmaku_count=0, watchinglive_cd=0
+    )
+    worker.state.rooms[100].live_status = 1
+    worker.state.rooms[100].reach_free_limit = False
+    assert worker.ensure_watch(room_ids={100, 200}, manual=True) == 2
+    await worker.watch_runner
+    order = [room for room, _ in stub.beats]
+    assert order == [100, 100, 200, 200], f"应先看完一个房间再看下一个: {order}"
+    assert not worker.watch_queue and worker.watch_current is None
+    worker.state.rooms[100].live_status = 0
+
+    # 观看顺序：按设置顺序插到队首且固定 150 分钟，到开始时刻当天只触发一次
+    stub.watched.clear()
+    for room in worker.state.rooms.values():
+        room.panel_checked = False
+    worker.settings.watch_order_start, worker.settings.watch_order_rooms = (
+        "00:00",
+        [200, 100],
+    )
+    worker.queue_watch_order()
+    queued = [(entry.room.room_id, entry.fixed_minutes) for entry in worker.watch_queue]
+    assert queued == [(200, 150), (100, 150)], f"观看顺序应按设置顺序固定时长: {queued}"
+    await worker.watch_runner
+    scheduler.settings.watch_order_start = "00:00"
+    scheduler.settings.watch_order_rooms = [200, 100]
+    assert scheduler._watch_order_due(datetime.now()), "到达开始时刻应触发"
+    await scheduler._run_round(set(), watch_order=True)
+    assert not scheduler._watch_order_due(datetime.now()), "当天只触发一次"
+    worker.settings = settings
 
     # 每日弹幕上限与面板上限取小，已发条数以面板进度为准，达到上限后不再发送，上限为 0 视为关闭
     worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2, danmaku_total=8)

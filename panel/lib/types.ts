@@ -66,6 +66,8 @@ export type Settings = {
   whitelist: number[];
   blacklist: number[];
   interval: number;
+  watch_order_start: string;
+  watch_order_rooms: number[];
 };
 
 export type LogItem = { time: string; level: string; message: string };

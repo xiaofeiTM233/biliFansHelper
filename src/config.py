@@ -51,11 +51,19 @@ class Settings(BaseModel):
     blacklist: list[int] = Field(default_factory=list)
     # 状态刷新轮询间隔秒
     interval: int = Field(default=120, ge=10)
+    # 观看顺序：每天从该时刻起按房间列表依次观看，每个房间固定时长；列表为空或无时刻则不启用
+    watch_order_start: str = ""
+    watch_order_rooms: list[int] = Field(default_factory=list)
 
-    @field_validator("danmaku_times", "like_times", "watch_times")
+    @field_validator("danmaku_times", "like_times", "watch_times", "watch_order_start")
     @classmethod
-    def _check_times(cls, times: list[str]) -> list[str]:
-        # 时刻只接受 HH:MM，避免调度时解析失败
+    def _check_times(cls, times: list[str] | str) -> list[str] | str:
+        # 时刻只接受 HH:MM，避免调度时解析失败；观看顺序开始时刻允许为空表示不启用
+        if isinstance(times, str):
+            if times == "":
+                return times
+            cls._check_times([times])
+            return times
         for t in times:
             hour, _, minute = t.partition(":")
             if not (

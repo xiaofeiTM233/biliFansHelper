@@ -3,7 +3,6 @@ import asyncio
 import hashlib
 import json
 import random
-import string
 import time
 import uuid
 from collections.abc import AsyncGenerator
@@ -69,10 +68,6 @@ def app_sign(params: dict) -> dict:
     return {**sorted_params, "sign": sign}
 
 
-def random_string(length: int) -> str:
-    return "".join(random.choices(string.ascii_letters + string.digits, k=length))
-
-
 class HeartbeatSession:
     # 单房间观看会话：入口包返回的动态参数与心跳推进状态，会话内标识保持不变
 
@@ -93,11 +88,9 @@ class HeartbeatSession:
         # 标识格式对齐 App：uuid 为标准 UUID 串，buvid 为 XU 前缀加 35 位大写十六进制；未指定时随机生成
         self.uuid = str(uuid.uuid4())
         self.buvid = buvid or "XU" + "".join(random.choices("0123456789ABCDEF", k=35))
-        self.gu_id = random_string(43)
-        self.visit_id = random_string(32)
-        self.click_id = random_string(43)
-        # 旧接口惯例值，服务端仅校验存在性
-        self.up_level = "40"
+        # gu_id 与 buvid 同值；没有真实 up_session 时按真机抓包用 -99998 占位
+        self.gu_id = self.buvid
+        self.up_session = up_session or "-99998"
         # 入口包回填
         self.secret_key = ""
         self.secret_rule: list[int] = []
@@ -426,20 +419,20 @@ class BiliApi:
             "secret_key": session.secret_key,
             "watch_time": str(session.watch_time),
             "up_id": str(session.anchor_id),
-            "up_level": session.up_level,
-            "jump_from": "30000",
+            # 占位字段按真机抓包取值，见 live_hb_test 报告 3.4：缺失字段用 -99998，App 侧为 undefined 的字段填字面量
+            "up_level": "-99998",
+            "jump_from": "99998",
             "gu_id": session.gu_id,
-            "play_type": "1",
+            "play_type": "undefined",
             "play_url": "",
             "s_time": "0",
-            "data_behavior_id": "",
-            "data_source_id": "",
+            "data_behavior_id": "-99998",
+            "data_source_id": "-99998",
             "up_session": session.up_session,
-            "visit_id": session.visit_id,
-            # 屏幕状态 JSON 的 urlencode 形式：{"pk_id":0,"screen_status":1}
-            "watch_status": "%7B%22pk_id%22%3A0%2C%22screen_status%22%3A1%7D",
-            "click_id": session.click_id,
-            "session_id": "",
+            "visit_id": "undefined",
+            "watch_status": "undefined",
+            "click_id": "-99998",
+            "session_id": "-99998",
             "player_type": "1",
             "client_ts": str(int(time.time())),
         }
