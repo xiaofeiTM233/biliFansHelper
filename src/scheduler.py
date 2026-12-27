@@ -220,8 +220,8 @@ class AccountWorker:
             self.on_change()
 
     def _room_tag(self, room: RoomState) -> str:
-        # 日志里房间统一以「房间号 昵称」标识，只有数字 id 不便对照是哪个主播
-        return f"[{room.room_id} {room.nick}]" if room.nick else f"[{room.room_id}]"
+        # 日志里房间统一以「房间号-昵称」标识，只有数字 id 不便对照是哪个主播
+        return f"[{room.room_id}-{room.nick}]" if room.nick else f"[{room.room_id}]"
 
     async def bootstrap(self) -> None:
         # 固定流程：登录验证 → panel 建档 → 任务面板执行前按需拉取
