@@ -383,6 +383,15 @@ async def main() -> None:
                 for item in saved["medals"].values()
                 for medal in item.values()
             )
+            # 跨天后读取：账号 uid 与昵称、牌子状态保留，rooms 里的任务状态丢弃
+            saved["day"] = "2000-01-01"
+            state_cache.STATE_PATH.write_text(
+                json.dumps(saved, ensure_ascii=False), encoding="utf-8"
+            )
+            accounts, medals = state_cache.load_state()
+            entry = next(iter(accounts.values()))
+            assert entry["uid"] == 42 and "rooms" not in entry, "跨天应只保留账号信息"
+            assert medals, "跨天后牌子状态应保留"
         finally:
             state_cache.STATE_PATH = original_path
 

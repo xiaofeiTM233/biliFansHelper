@@ -244,7 +244,7 @@ class AccountWorker:
         self.settings = self._merged_settings()
 
     def restore_cache(self, entry: dict | None, medals: dict | None = None) -> bool:
-        # 跨天缓存只剩牌子状态时也沿用，建表时回填到新建的房间
+        # 跨天缓存只剩 uid、昵称与牌子状态时也沿用，状态表由建表重建
         # 同一天的缓存直接恢复状态表与账号信息，启动时跳过登录验证与建表请求
         for room_id, fields in (medals or {}).items():
             try:

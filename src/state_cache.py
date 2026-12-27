@@ -9,7 +9,7 @@ STATE_PATH = BASE_DIR / "state.json"
 
 
 def load_state() -> tuple[dict, dict]:
-    # 读取状态缓存：accounts 只接受当天的数据，跨天后状态表需要重建；medals 为牌子点亮与储值状态，跨天继续沿用
+    # 读取状态缓存：账号的 uid、昵称与 medals 段的牌子状态跨天有效，rooms 里的任务状态只在当天有效
     try:
         data = json.loads(STATE_PATH.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -18,10 +18,17 @@ def load_state() -> tuple[dict, dict]:
         return {}, {}
     medals = data.get("medals")
     medals = medals if isinstance(medals, dict) else {}
-    if data.get("day") != date.today().isoformat():
-        return {}, medals
     accounts = data.get("accounts")
-    return (accounts if isinstance(accounts, dict) else {}), medals
+    if not isinstance(accounts, dict):
+        return {}, medals
+    if data.get("day") == date.today().isoformat():
+        return accounts, medals
+    # 跨天只保留每个账号的 uid 与昵称，任务进度随 rooms 一起丢弃，状态表需要重建
+    stale = {}
+    for key, entry in accounts.items():
+        if isinstance(entry, dict):
+            stale[key] = {k: v for k, v in entry.items() if k in ("uid", "name")}
+    return stale, medals
 
 
 def save_state(accounts: dict, medals: dict) -> bool:
