@@ -81,7 +81,7 @@ class StubApi:
 
 async def main() -> None:
     # 复检延迟归零，验收时不必真等 5 秒
-    scheduler_mod.LIKE_RESULT_DELAY = 0
+    scheduler_mod.LIKE_REFRESH_DELAY = 0
     settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2)
     stub = StubApi()
     stub.medal_pages = [
@@ -151,9 +151,9 @@ async def main() -> None:
     assert stub.likes == [(200, 42)], stub.likes
     assert worker.state.rooms[200].like_reported, "点赞发出后应立即记为已上报"
     # 结果由独立任务延后复检：面板确认完成时进度记为完成，复检结束清理登记
-    await worker.like_checks[200]
+    await worker.status_tasks[200]
     assert worker.state.rooms[200].tasks["like"].done, "复检确认后进度应记为完成"
-    assert 200 not in worker.like_checks, "复检结束后应清理登记"
+    assert 200 not in worker.status_tasks, "刷新结束后应清理登记"
     worker.start_like(room_ids={200})
     await asyncio.sleep(0)
     assert len(stub.likes) == 1
@@ -206,8 +206,15 @@ async def main() -> None:
     assert (300, 42) in stub.likes and worker.state.rooms[300].like_reported, (
         "点赞发出后应立即记为已上报"
     )
-    await worker.like_checks[300]
+    await worker.status_tasks[300]
     assert not worker.state.rooms[300].tasks["like"].done, "面板未确认时不应伪造成已完成"
+    # 刷新任务状态是独立事件：只拉面板输出主播信息，点名任务时才报告正常或异常，不改变当天判定
+    await worker.refresh_room_status(worker.state.rooms[300], report="like")
+    assert worker.state.rooms[300].like_reported, "刷新状态不应改变当天不再点赞的判定"
+    # 指定房间的手动刷新走任务状态事件，逐房间回填面板并输出主播当前信息
+    worker.state.rooms[300].panel_checked = False
+    await worker.refresh({300})
+    assert worker.state.rooms[300].panel_checked, "指定房间刷新应回填任务面板"
     worker.start_like(room_ids={300})
     await asyncio.sleep(0)
     assert len([r for r, _ in stub.likes if r == 300]) == 1, "未确认的点赞当天不应重试"
@@ -218,7 +225,7 @@ async def main() -> None:
     worker.start_like(room_ids={300})
     await worker.like_tasks[300]
     assert worker.state.rooms[300].like_reported, "请求失败的点赞也应记为已上报以免重试"
-    assert 300 not in worker.like_checks, "请求失败未发出点赞，不应登记复检"
+    assert 300 not in worker.status_tasks, "请求失败未发出点赞，不应登记刷新"
     worker.start_like(room_ids={300})
     await asyncio.sleep(0)
     assert len([r for r, _ in stub.likes if r == 300]) == 2, (

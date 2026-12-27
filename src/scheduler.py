@@ -19,6 +19,8 @@ MEDAL_MAX_LEVEL = 120
 _TASK_PROGRESS = re.compile(r"(\d+)\s*/\s*(\d+)")
 # 任务面板仅路由这三类，投喂类不做
 ROUTED_TASKS = ("sendDanmu", "like", "watchLive")
+# 日志里任务类型的名称
+TASK_LABELS = {"sendDanmu": "弹幕", "like": "点赞", "watchLive": "观看"}
 # 手动全量刷新时逐房间拉取任务面板的间隔，避免短时间大量请求触发风控
 PANEL_FETCH_CD = 0.5
 # 状态表只在内存里变更，每隔该秒数统一回写一次，避免并发任务同一秒内触发几十次写文件
@@ -29,6 +31,15 @@ class TaskProgress(BaseModel):
     done: bool = False
     got: int = 0
     limit: int = 0
+
+
+def _describe_progress(progress: TaskProgress | None) -> str:
+    # 任务进度文案：已完成直接标注，否则给出面板上的 已完成/上限
+    if progress is None:
+        return "无"
+    if progress.done:
+        return "已完成"
+    return f"{progress.got}/{progress.limit}" if progress.limit else "未完成"
 
 
 class RoomState(BaseModel):
@@ -145,8 +156,8 @@ class AccountState:
 
 # 每个开播房间每天只上报一次，单次 click_time=300，与 test_like.py 一致
 LIKE_TOTAL = 1
-# 点赞结束到拉面板复检的间隔，服务端记入点赞有延迟，刚发完立刻拉会误判为未完成
-LIKE_RESULT_DELAY = 5
+# 点赞结束到刷新任务状态的间隔，服务端记入点赞有延迟，刚发完立刻拉会误判为未完成
+LIKE_REFRESH_DELAY = 5
 
 
 class AccountWorker:
@@ -173,7 +184,7 @@ class AccountWorker:
         self.uid = uid
         self.watch_tasks: dict[int, asyncio.Task] = {}
         self.like_tasks: dict[int, asyncio.Task] = {}
-        self.like_checks: dict[int, asyncio.Task] = {}
+        self.status_tasks: dict[int, asyncio.Task] = {}
         # 状态变更回调由调度器注入，用于标记状态表待落盘
         self.on_change: Callable[[], None] | None = None
         # 启动时是否已从本地缓存恢复状态表
@@ -297,7 +308,7 @@ class AccountWorker:
         await self._refresh_live_status()
         self._touch()
         if room_ids is not None:
-            # 只回填指定房间的任务面板，多个房间之间留出间隔避免触发风控
+            # 指定房间刷新走任务状态事件，逐房间在日志输出主播当前信息，多个房间之间留出间隔避免触发风控
             targets = [r for r in self.state.rooms.values() if r.room_id in room_ids]
         elif panels:
             targets = list(self.state.rooms.values())
@@ -306,7 +317,11 @@ class AccountWorker:
         for index, room in enumerate(targets):
             if index:
                 await asyncio.sleep(PANEL_FETCH_CD)
-            await self._fetch_task_panel(room)
+            # 全量刷新只回填不逐房间刷屏
+            if room_ids is not None:
+                await self.refresh_room_status(room)
+            else:
+                await self._fetch_task_panel(room)
 
     def _pick_danmaku(self) -> tuple[str, str]:
         # 正文与软拦截重试各取一条，池内多于一条时重试换用不同内容以提高通过率
@@ -427,30 +442,59 @@ class AccountWorker:
         room.like_reported = True
         self._touch()
         logger.info(f"[{self.state.name}]{self._room_tag(room)} 点赞已执行")
-        self.like_checks[room.room_id] = asyncio.create_task(
-            self._check_like_result(room)
-        )
+        self._schedule_status_refresh(room, report="like")
         return True
 
-    async def _check_like_result(self, room: RoomState) -> None:
-        # 点赞结束 5 秒后再拉面板判定结果，只记录不改变当天不再点赞的判定
+    def _schedule_status_refresh(
+        self, room: RoomState, *, report: str | None = None
+    ) -> None:
+        # 点赞结束后延后触发任务状态刷新并点名报告点赞结果，任务单独登记以便账号移除时取消
+        self.status_tasks[room.room_id] = asyncio.create_task(
+            self._delayed_status_refresh(room, report)
+        )
+
+    async def _delayed_status_refresh(
+        self, room: RoomState, report: str | None
+    ) -> None:
         try:
-            await asyncio.sleep(LIKE_RESULT_DELAY)
-            # 跨天重置后状态表已换成新对象，旧房间不再复检
-            if self.state.rooms.get(room.room_id) is not room:
-                return
-            if not await self._fetch_task_panel(room):
-                return
-            if room.tasks.get("like", TaskProgress(done=True)).done:
-                logger.info(f"[{self.state.name}]{self._room_tag(room)} 点赞已确认完成")
-            else:
-                logger.error(
-                    f"[{self.state.name}]{self._room_tag(room)} 点赞后面板未显示完成"
-                )
+            await asyncio.sleep(LIKE_REFRESH_DELAY)
+            await self.refresh_room_status(room, report=report)
         finally:
-            # 同一房间若已登记新的复检任务，只清理指向自身的登记
-            if self.like_checks.get(room.room_id) is asyncio.current_task():
-                del self.like_checks[room.room_id]
+            # 同一房间若已登记新的刷新任务，只清理指向自身的登记
+            if self.status_tasks.get(room.room_id) is asyncio.current_task():
+                del self.status_tasks[room.room_id]
+
+    async def refresh_room_status(
+        self, room: RoomState, *, report: str | None = None
+    ) -> None:
+        # 刷新任务状态事件：拉取面板并在日志输出主播当前信息，report 点名任务类型时才判定并报告该任务正常或异常
+        # 跨天重置后状态表已换成新对象，旧房间不再刷新
+        if self.state.rooms.get(room.room_id) is not room:
+            return
+        if not await self._fetch_task_panel(room):
+            return
+        live = "直播中" if room.live_status == 1 else "未开播"
+        free_limit = "，已达今日免费上限" if room.reach_free_limit else ""
+        tasks = "，".join(
+            f"{TASK_LABELS[t]} {_describe_progress(room.tasks.get(t))}"
+            for t in ROUTED_TASKS
+        )
+        logger.info(
+            f"[{self.state.name}]{self._room_tag(room)} 当前状态：{live}，"
+            f"粉丝牌 Lv.{room.medal_level}，今日亲密度 {room.today_feed}{free_limit}，"
+            f"亲密度 {room.intimacy}/{room.next_intimacy}，{tasks}"
+        )
+        if report:
+            self._report_task(room, report)
+
+    def _report_task(self, room: RoomState, task: str) -> None:
+        # 只在调用方点名要某任务的结果时才下结论，面板确认记正常，否则记异常
+        label = TASK_LABELS.get(task, task)
+        progress = room.tasks.get(task)
+        if progress and progress.done:
+            logger.info(f"[{self.state.name}]{self._room_tag(room)} {label}正常")
+        else:
+            logger.error(f"[{self.state.name}]{self._room_tag(room)} {label}异常")
 
     def ensure_watch(self, room_ids: set[int] | None = None, *, manual: bool = False) -> None:
         # 开播中的待做房间补建心跳会话；已建或已完成跳过，可按指定房间执行
@@ -476,9 +520,9 @@ class AccountWorker:
         for task in self.like_tasks.values():
             task.cancel()
         self.like_tasks.clear()
-        for task in self.like_checks.values():
+        for task in self.status_tasks.values():
             task.cancel()
-        self.like_checks.clear()
+        self.status_tasks.clear()
 
     async def _watch_loop(self, room: RoomState) -> None:
         # 会话内每 60s 一包；下播、完成、风控码即终止
