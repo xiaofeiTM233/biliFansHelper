@@ -329,12 +329,26 @@ class AccountWorker:
             return True
         return await self._fetch_task_panel(room)
 
-    async def _prepare_room(self, room: RoomState) -> bool:
-        # 执行前补拉面板并复核牌子是否点亮，拉取失败或全灰的房间本轮不执行任何任务
+    def _storage_allows(self, room: RoomState, task: str) -> bool:
+        # 储值已满的牌子只执行设置里开启的任务类型，未储满不受影响
+        allowed = {
+            "danmaku": self.settings.storage_full_danmaku,
+            "like": self.settings.storage_full_like,
+            "watch": self.settings.storage_full_watch,
+        }
+        return not room.reach_free_limit or allowed[task]
+
+    async def _prepare_room(self, room: RoomState, task: str) -> bool:
+        # 执行前补拉面板并复核是否可执行：拉取失败、全灰或储满后未开启该任务类型的房间本轮不执行
         if not await self.ensure_panel(room):
             return False
         if not room.is_lighted:
             logger.info(f"{self.account_tag}{self._room_tag(room)} 牌子全灰，跳过所有任务")
+            return False
+        if not self._storage_allows(room, task):
+            logger.info(
+                f"{self.account_tag}{self._room_tag(room)} 牌子储满，跳过{TASK_LABELS[task]}"
+            )
             return False
         return True
 
@@ -450,12 +464,13 @@ class AccountWorker:
                 not r.panel_checked
                 or not r.tasks.get("sendDanmu", TaskProgress(done=True)).done
             )
+            and self._storage_allows(r, "danmaku")
         ]
         if not targets:
             return
         logger.info(f"{self.account_tag} 弹幕任务开始：{len(targets)} 个房间")
         for room in targets:
-            if not await self._prepare_room(room):
+            if not await self._prepare_room(room, "danmaku"):
                 continue
             progress = room.tasks.get("sendDanmu")
             if progress is None or progress.done:
@@ -503,6 +518,7 @@ class AccountWorker:
                 (not manual and room.live_status != 1)
                 or room.like_reported
                 or (room.panel_checked and (progress is None or progress.done))
+                or not self._storage_allows(room, "like")
             ):
                 continue
             existed = self.like_tasks.get(room.room_id)
@@ -530,7 +546,7 @@ class AccountWorker:
 
     async def _like_room(self, room: RoomState, *, manual: bool = False) -> bool:
         # 执行前补拉面板，自动调度下已下播或已完成的房间直接退出；返回是否已发出点赞
-        if not await self._prepare_room(room):
+        if not await self._prepare_room(room, "like"):
             return False
         progress = room.tasks.get("like")
         if (not manual and room.live_status != 1) or progress is None or progress.done:
@@ -614,8 +630,10 @@ class AccountWorker:
             if room_ids is not None and room.room_id not in room_ids:
                 continue
             progress = room.tasks.get("watchLive")
-            if (not manual and room.live_status != 1) or (
-                room.panel_checked and (progress is None or progress.done)
+            if (
+                (not manual and room.live_status != 1)
+                or (room.panel_checked and (progress is None or progress.done))
+                or not self._storage_allows(room, "watch")
             ):
                 continue
             existed = self.watch_tasks.get(room.room_id)
@@ -638,7 +656,7 @@ class AccountWorker:
     async def _watch_loop(self, room: RoomState) -> None:
         # 会话内每 60s 一包；下播、完成、风控码即终止
         # 建会话前补拉面板，已完成的房间不再建立心跳
-        if not await self._prepare_room(room):
+        if not await self._prepare_room(room, "watch"):
             return
         progress = room.tasks.get("watchLive")
         if progress is None or progress.done:

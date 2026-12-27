@@ -42,6 +42,10 @@ class Settings(BaseModel):
     watchinglive_cd: int = Field(default=60, ge=0)
     # 亲密度阈值：今日亲密度达到该值的牌子跳过，0 表示全部执行
     min_intimacy_threshold: int = Field(default=0, ge=0)
+    # 牌子储值已满时仍执行的任务类型，默认只发弹幕
+    storage_full_danmaku: bool = True
+    storage_full_like: bool = False
+    storage_full_watch: bool = False
     # 主播 uid 白/黑名单，白名单非空时只做白名单
     whitelist: list[int] = Field(default_factory=list)
     blacklist: list[int] = Field(default_factory=list)

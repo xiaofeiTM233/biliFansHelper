@@ -32,6 +32,7 @@ class StubApi:
         self.drop_like_rooms = set()
         self.fail_like_rooms = set()
         self.gray_rooms = set()
+        self.full_rooms = set()
         # 各房间粉丝团表情包打桩数据与拉取计数，fail_emote_rooms 内的房间拉取抛错
         self.emoticons = {}
         self.emote_calls = 0
@@ -52,7 +53,7 @@ class StubApi:
     async def get_activated_medal_info(self, room_id, target_id):
         # 面板反映点赞是否已计入，被标记为静默丢弃的房间点赞后仍显示未完成
         return {
-            "reach_free_intimacy_limit": False,
+            "reach_free_intimacy_limit": room_id in self.full_rooms,
             # is_lighted 反映牌子是否点亮，被标记为全灰的房间执行前应跳过
             "is_lighted": room_id not in self.gray_rooms,
             "light_source": 0,
@@ -261,6 +262,27 @@ async def main() -> None:
     stub.gray_rooms.clear()
     await worker.refresh_room_status(gray)
     assert gray.is_lighted, "重新点亮后应恢复"
+
+    # 储满的牌子默认只发弹幕：点赞与观看按设置开关，执行前拉面板才发现储满的同样跳过
+    full = worker.state.rooms[100]
+    worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2, danmaku_total=8)
+    stub.full_rooms.add(100)
+    stub.liked_rooms.discard(100)
+    full.panel_checked, full.like_reported = False, False
+    stub.likes.clear()
+    worker.start_like(room_ids={100}, manual=True)
+    await worker.like_tasks[100]
+    assert not stub.likes and full.reach_free_limit, "储满的牌子默认不应点赞"
+    stub.danmaku_sent.clear()
+    await worker.run_danmaku(room_ids={100})
+    assert {room for room, _ in stub.danmaku_sent} == {100}, "储满的牌子默认仍应发弹幕"
+    worker.settings.storage_full_like = True
+    worker.start_like(room_ids={100}, manual=True)
+    await worker.like_tasks[100]
+    assert (100, 42) in stub.likes, "开启后储满的牌子应点赞"
+    # 等本次点赞登记的状态刷新跑完，避免它重拉面板覆盖下一个用例手动设置的进度
+    await worker.status_tasks[100]
+    stub.full_rooms.clear()
 
     # 每日弹幕上限与面板上限取小，已发条数以面板进度为准，达到上限后不再发送，上限为 0 视为关闭
     worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2, danmaku_total=8)

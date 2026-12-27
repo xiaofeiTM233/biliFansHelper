@@ -932,6 +932,19 @@ export default function SettingsPage() {
                 )}
               </Form.Item>
             </SettingRow>
+            <SettingRow label="储满操作" desc="牌子储值已满时仍执行的任务">
+              <Space size={12}>
+                <Form.Item name="storage_full_danmaku" valuePropName="checked" noStyle>
+                  <Switch checkedChildren="弹幕" unCheckedChildren="弹幕" />
+                </Form.Item>
+                <Form.Item name="storage_full_like" valuePropName="checked" noStyle>
+                  <Switch checkedChildren="点赞" unCheckedChildren="点赞" />
+                </Form.Item>
+                <Form.Item name="storage_full_watch" valuePropName="checked" noStyle>
+                  <Switch checkedChildren="观看" unCheckedChildren="观看" />
+                </Form.Item>
+              </Space>
+            </SettingRow>
             <SettingRow label="白名单" desc="非空时只做名单内">
               <Form.Item
                 name="whitelist"

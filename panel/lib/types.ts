@@ -60,6 +60,9 @@ export type Settings = {
   danmaku_emote_range: number[];
   watchinglive_cd: number;
   min_intimacy_threshold: number;
+  storage_full_danmaku: boolean;
+  storage_full_like: boolean;
+  storage_full_watch: boolean;
   whitelist: number[];
   blacklist: number[];
   interval: number;
