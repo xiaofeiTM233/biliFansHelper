@@ -39,6 +39,14 @@ class TaskProgress(BaseModel):
     limit: int = 0
 
 
+class MedalState(BaseModel):
+    # 跨天保留的牌子状态：点亮与储值不随每日重置清空，任务面板回填后更新并写入缓存
+    is_lighted: bool = True
+    light_source: int = 0
+    free_intimacy: int = 0
+    reach_free_limit: bool = False
+
+
 def _describe_progress(progress: TaskProgress | None) -> str:
     # 任务进度文案：已完成直接标注，否则给出面板上的 已完成/上限
     if progress is None:
@@ -73,6 +81,14 @@ class RoomState(BaseModel):
     panel_checked: bool = False
     day: str = ""
 
+    def medal_state(self) -> MedalState:
+        return MedalState(
+            is_lighted=self.is_lighted,
+            light_source=self.light_source,
+            free_intimacy=self.free_intimacy,
+            reach_free_limit=self.reach_free_limit,
+        )
+
 
 class AccountState:
     # 单账号状态表：panel 建档、任务面板回填、每日重置与节流过滤
@@ -80,6 +96,8 @@ class AccountState:
     def __init__(self, name: str = ""):
         self.name = name
         self.rooms: dict[int, RoomState] = {}
+        # 牌子状态按房间号单独保存，跨天重置状态表时保留并随缓存落盘
+        self.medals: dict[int, MedalState] = {}
 
     def reset_if_new_day(self) -> None:
         today = date.today().isoformat()
@@ -96,7 +114,13 @@ class AccountState:
             return
         state = self.rooms.get(room_id)
         if not state:
-            state = RoomState(room_id=room_id, anchor_id=info.get("target_id", 0))
+            # 新建房间沿用缓存的牌子状态，跨天重置后不必等任务面板即可跳过全灰牌子
+            cached = self.medals.get(room_id)
+            state = RoomState(
+                room_id=room_id,
+                anchor_id=info.get("target_id", 0),
+                **(cached.model_dump() if cached else {}),
+            )
             self.rooms[room_id] = state
         state.nick = anchor.get("nick_name", state.nick)
         state.medal_level = info.get("level", state.medal_level)
@@ -123,6 +147,7 @@ class AccountState:
             state.is_lighted = bool(panel["is_lighted"])
         state.light_source = int(panel.get("light_source") or 0)
         state.free_intimacy = int(panel.get("free_intimacy") or 0)
+        self.medals[room_id] = state.medal_state()
         for task in panel.get("task_info") or []:
             jump_type = task.get("jump_type", "")
             if jump_type not in ROUTED_TASKS:
@@ -218,8 +243,14 @@ class AccountWorker:
         # 全局设置或账号级覆盖变更后重建该账号的有效配置
         self.settings = self._merged_settings()
 
-    def restore_cache(self, entry: dict | None) -> bool:
+    def restore_cache(self, entry: dict | None, medals: dict | None = None) -> bool:
+        # 跨天缓存只剩牌子状态时也沿用，建表时回填到新建的房间
         # 同一天的缓存直接恢复状态表与账号信息，启动时跳过登录验证与建表请求
+        for room_id, fields in (medals or {}).items():
+            try:
+                self.state.medals[int(room_id)] = MedalState(**fields)
+            except (ValidationError, TypeError, ValueError):
+                continue
         if not entry:
             return False
         self.uid = int(entry.get("uid") or 0)
@@ -232,6 +263,8 @@ class AccountWorker:
             # 开播状态不缓存，恢复后一律由接口重新拉取，避免沿用已过期的缓存值
             room.live_status = 0
             self.state.rooms[room.room_id] = room
+            # 同日房间自带最新牌子状态，覆盖缓存段中的旧值
+            self.state.medals[room.room_id] = room.medal_state()
         self.restored = bool(self.state.rooms)
         return self.restored
 
@@ -671,7 +704,7 @@ class Scheduler:
         self._rounding = False
         # 定时任务当日已触发的标记，按任务名分组，跨天自动清理
         self._fired: dict[str, set[str]] = {}
-        self._cache = load_state()
+        self._cache, self._medals = load_state()
         self._dirty = False
 
     def add_account(
@@ -693,7 +726,8 @@ class Scheduler:
             overrides=overrides,
             enabled=enabled,
         )
-        worker.restore_cache(self._cache.get(self._cache_key(access_key)))
+        key = self._cache_key(access_key)
+        worker.restore_cache(self._cache.get(key), self._medals.get(key))
         worker.on_change = self.mark_dirty
         self.workers.append(worker)
         return worker
@@ -711,6 +745,7 @@ class Scheduler:
         # 状态表落盘，同一天内重启直接恢复；写成功才清脏标记，失败由下一轮定时器重试
         if not self._dirty:
             return
+        # accounts 只在当天有效，medals 跨天保留牌子点亮与储值状态
         saved = save_state(
             {
                 self._cache_key(worker.access_key): {
@@ -721,7 +756,14 @@ class Scheduler:
                     ],
                 }
                 for worker in self.workers
-            }
+            },
+            {
+                self._cache_key(worker.access_key): {
+                    str(room_id): medal.model_dump()
+                    for room_id, medal in worker.state.medals.items()
+                }
+                for worker in self.workers
+            },
         )
         if saved:
             self._dirty = False

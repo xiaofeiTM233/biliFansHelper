@@ -343,15 +343,28 @@ async def main() -> None:
         {
             "uid": 42,
             "name": "验收号",
-            "rooms": [{"room_id": 200, "anchor_id": 2002, "live_status": 2}],
+            "rooms": [
+                {"room_id": 200, "anchor_id": 2002, "live_status": 2, "light_source": 1}
+            ],
         }
     )
     assert cached.state.rooms[200].live_status == 0, "缓存恢复不应沿用开播状态"
+    assert cached.state.medals[200].light_source == 1, "同日恢复应同步牌子状态"
     logins, following = stub.login_calls, stub.following_calls
     await cached.bootstrap()
     assert stub.login_calls == logins, "缓存恢复后不应再登录验证"
     assert stub.following_calls == following + 1, "缓存恢复后仍应拉取关注页开播列表"
     assert cached.state.rooms[200].live_status == 1, "开播状态应由重拉的 panel 得到"
+
+    # 跨天缓存只剩 medals 段：状态表重建时沿用牌子状态，全灰房间建表即被剔除
+    fresh = AccountWorker("验收号", "ak", None, settings)
+    assert not fresh.restore_cache(None, {"200": {"is_lighted": False, "light_source": 1}})
+    assert not fresh.state.rooms and not fresh.state.medals[200].is_lighted
+    fresh.state.apply_panel_medal(
+        {"room_info": {"room_id": 200, "living_status": 1}, "medal": {"target_id": 2002}}
+    )
+    assert not fresh.state.rooms[200].is_lighted, "跨天建表应沿用缓存的牌子状态"
+    assert fresh.state.pending_rooms(settings) == [], "跨天后全灰房间仍应被剔除"
 
     # 状态表变更只标脏不写盘，flush_state 写盘成功后才清脏；缓存路径指到临时目录避免碰真实文件
     with tempfile.TemporaryDirectory() as tmp_dir:
@@ -364,6 +377,12 @@ async def main() -> None:
             assert not scheduler._dirty and state_cache.STATE_PATH.exists()
             saved = json.loads(state_cache.STATE_PATH.read_text(encoding="utf-8"))
             assert "验收号" in [item["name"] for item in saved["accounts"].values()]
+            assert saved["medals"], "牌子状态应随缓存落盘"
+            assert all(
+                "is_lighted" in medal
+                for item in saved["medals"].values()
+                for medal in item.values()
+            )
         finally:
             state_cache.STATE_PATH = original_path
 
