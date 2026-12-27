@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from src import scheduler as scheduler_mod
 from src import state_cache
 from src.api import BiliApiError
 from src.config import Settings
@@ -79,6 +80,8 @@ class StubApi:
 
 
 async def main() -> None:
+    # 复检延迟归零，验收时不必真等 5 秒
+    scheduler_mod.LIKE_RESULT_DELAY = 0
     settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2)
     stub = StubApi()
     stub.medal_pages = [
@@ -144,11 +147,16 @@ async def main() -> None:
     worker.start_like(room_ids={200})
     assert 200 in worker.like_tasks and 100 not in worker.like_tasks
     await worker.like_tasks[200]
-    # 单次上报 300 个赞且带上自己的 uid，同一房间当天不再重复
+    # 单次上报 300 个赞且带上自己的 uid，发出即记为已上报，同一房间当天不再重复
     assert stub.likes == [(200, 42)], stub.likes
+    assert worker.state.rooms[200].like_reported, "点赞发出后应立即记为已上报"
+    # 结果由独立任务延后复检：面板确认完成时进度记为完成，复检结束清理登记
+    await worker.like_checks[200]
+    assert worker.state.rooms[200].tasks["like"].done, "复检确认后进度应记为完成"
+    assert 200 not in worker.like_checks, "复检结束后应清理登记"
     worker.start_like(room_ids={200})
     await asyncio.sleep(0)
-    assert len(stub.likes) == 1 and worker.state.rooms[200].like_reported is True
+    assert len(stub.likes) == 1
 
     # 手动任务入口：按账号与房间单独执行
     scheduler.workers.append(worker)
@@ -191,13 +199,15 @@ async def main() -> None:
     assert worker.state.rooms[200].live_status == 1, "关注页未命中不应下调 panel 的直播中"
     assert worker.state.rooms[100].live_status == 0, "panel 未开播且关注页未命中应保持未开播"
 
-    # 点赞后面板未显示完成只报错并记为已上报，当天不再重试
+    # 点赞后不当场复检，独立任务延后拉面板；未显示完成只报错不伪造进度，当天不再重试
     stub.drop_like_rooms.add(300)
     worker.start_like(room_ids={300})
     await worker.like_tasks[300]
     assert (300, 42) in stub.likes and worker.state.rooms[300].like_reported, (
-        "未确认的点赞也应记为已上报以免重试"
+        "点赞发出后应立即记为已上报"
     )
+    await worker.like_checks[300]
+    assert not worker.state.rooms[300].tasks["like"].done, "面板未确认时不应伪造成已完成"
     worker.start_like(room_ids={300})
     await asyncio.sleep(0)
     assert len([r for r, _ in stub.likes if r == 300]) == 1, "未确认的点赞当天不应重试"
@@ -208,6 +218,7 @@ async def main() -> None:
     worker.start_like(room_ids={300})
     await worker.like_tasks[300]
     assert worker.state.rooms[300].like_reported, "请求失败的点赞也应记为已上报以免重试"
+    assert 300 not in worker.like_checks, "请求失败未发出点赞，不应登记复检"
     worker.start_like(room_ids={300})
     await asyncio.sleep(0)
     assert len([r for r, _ in stub.likes if r == 300]) == 2, (
