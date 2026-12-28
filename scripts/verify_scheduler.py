@@ -190,6 +190,9 @@ async def main() -> None:
     await worker.status_tasks[200]
     assert worker.state.rooms[200].tasks["like"].done, "复检确认后进度应记为完成"
     assert 200 not in worker.status_tasks, "刷新结束后应清理登记"
+    assert "like" not in worker.state.rooms[200].failed_tasks, (
+        "面板确认完成的点赞不应标为失败"
+    )
     worker.start_like(room_ids={200})
     await asyncio.sleep(0)
     assert len(stub.likes) == 1
@@ -244,6 +247,9 @@ async def main() -> None:
     )
     await worker.status_tasks[300]
     assert not worker.state.rooms[300].tasks["like"].done, "面板未确认时不应伪造成已完成"
+    assert "like" in worker.state.rooms[300].failed_tasks, (
+        "面板未确认的点赞应标为今日失败"
+    )
     # 刷新任务状态是独立事件：只拉面板输出主播信息，点名任务时才报告正常或异常，不改变当天判定
     await worker.refresh_room_status(worker.state.rooms[300], report="like")
     assert worker.state.rooms[300].like_reported, "刷新状态不应改变当天不再点赞的判定"

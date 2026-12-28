@@ -172,15 +172,20 @@ function TaskCell({ room, type, settings }: { room: Room; type: string; settings
   if (!progress) return <Typography.Text type="secondary">—</Typography.Text>;
   const percent = progress.limit ? Math.min(100, (progress.got / progress.limit) * 100) : 0;
   const done = progress.done;
-  const blocked = !done && !canRunTask(room, type, settings);
-  const color = done
-    ? token.colorSuccess
-    : blocked
-      ? token.colorTextQuaternary
-      : token.colorPrimary;
+  const failed = room.failed_tasks?.includes(type) ?? false;
+  const blocked = !done && !failed && !canRunTask(room, type, settings);
+  const color = failed
+    ? token.colorError
+    : done
+      ? token.colorSuccess
+      : blocked
+        ? token.colorTextQuaternary
+        : token.colorPrimary;
   return (
     <Tooltip
-      title={`${TASK_LABELS[type]} ${progress.got}/${progress.limit} · ${taskHint(room, type, settings)}`}
+      title={`${TASK_LABELS[type]} ${progress.got}/${progress.limit} · ${
+        failed ? "今日执行失败，可重新执行" : taskHint(room, type, settings)
+      }`}
     >
       <Flex align="center" gap={8}>
         <Progress
@@ -197,11 +202,22 @@ function TaskCell({ room, type, settings }: { room: Room; type: string; settings
           style={{
             fontSize: 12,
             fontVariantNumeric: "tabular-nums",
-            color: done ? token.colorSuccess : blocked ? token.colorTextTertiary : undefined,
+            color: failed
+              ? token.colorError
+              : done
+                ? token.colorSuccess
+                : blocked
+                  ? token.colorTextTertiary
+                  : undefined,
           }}
         >
           {progress.got}/{progress.limit}
         </Typography.Text>
+        {failed ? (
+          <Tag color="error" style={{ marginInlineEnd: 0, fontSize: 11, lineHeight: "16px", padding: "0 4px" }}>
+            失败
+          </Tag>
+        ) : null}
       </Flex>
     </Tooltip>
   );

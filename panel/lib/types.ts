@@ -19,6 +19,8 @@ export type Room = {
   live_status: number;
   tasks: Record<string, TaskProgress>;
   panel_checked: boolean;
+  // 今日执行失败的任务类型，再次执行成功后清除
+  failed_tasks: string[];
 };
 
 export type AccountMedals = { account: string; rooms: Room[] };

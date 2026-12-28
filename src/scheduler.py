@@ -81,6 +81,8 @@ class RoomState(BaseModel):
     tasks: dict[str, TaskProgress] = Field(default_factory=dict)
     # 任务面板是否已在当日拉取过；启动时不再逐房间预拉，执行前按需补齐
     panel_checked: bool = False
+    # 今日执行失败的任务类型，再次执行成功后清除，跨天随状态表重置
+    failed_tasks: list[str] = Field(default_factory=list)
     day: str = ""
 
     def medal_state(self) -> MedalState:
@@ -287,6 +289,17 @@ class AccountWorker:
         # 状态表有变更时通知调度器标记待落盘，写盘由定时器统一完成
         if self.on_change:
             self.on_change()
+
+    def _mark_failed(self, room: RoomState, task: str) -> None:
+        # 记录当日执行失败的任务类型供界面标注，同一任务只记一次
+        if task not in room.failed_tasks:
+            room.failed_tasks.append(task)
+            self._touch()
+
+    def _clear_failed(self, room: RoomState, task: str) -> None:
+        if task in room.failed_tasks:
+            room.failed_tasks.remove(task)
+            self._touch()
 
     @property
     def account_tag(self) -> str:
@@ -506,8 +519,10 @@ class AccountWorker:
                     logger.warning(
                         f"{self.account_tag}{self._room_tag(room)} 弹幕发送失败: {e}"
                     )
+                    self._mark_failed(room, "sendDanmu")
                     break
                 sent += 1
+                self._clear_failed(room, "sendDanmu")
                 await asyncio.sleep(self.settings.danmaku_cd)
             if sent:
                 logger.info(
@@ -574,6 +589,7 @@ class AccountWorker:
                 await self.api.like_interact_v3(room.room_id, room.anchor_id, self.uid)
             except (TimeoutError, BiliApiError, aiohttp.ClientError) as e:
                 logger.error(f"{self.account_tag}{self._room_tag(room)} 点赞失败: {e}")
+                self._mark_failed(room, "like")
                 room.like_reported = True
                 self._touch()
                 return False
@@ -634,8 +650,10 @@ class AccountWorker:
         label = TASK_LABELS.get(task, task)
         progress = room.tasks.get(task)
         if progress and progress.done:
+            self._clear_failed(room, task)
             logger.info(f"{self.account_tag}{self._room_tag(room)} {label}正常")
         else:
+            self._mark_failed(room, task)
             logger.error(f"{self.account_tag}{self._room_tag(room)} {label}异常")
 
     def ensure_watch(
@@ -798,6 +816,7 @@ class AccountWorker:
             logger.warning(
                 f"{self.account_tag}{self._room_tag(room)} 心跳入口包失败: {e}"
             )
+            self._mark_failed(room, "watchLive")
             return
         logger.info(
             f"{self.account_tag}{self._room_tag(room)} 观看会话建立 "
@@ -818,7 +837,9 @@ class AccountWorker:
                 break
             try:
                 await self.api.mobile_heart_beat(session)
+                self._clear_failed(room, "watchLive")
             except HeartbeatSignUnavailable:
+                self._mark_failed(room, "watchLive")
                 break
             except BiliApiError as e:
                 if e.code in (1012001, 1012002, 1012003):
@@ -826,6 +847,7 @@ class AccountWorker:
                     logger.warning(
                         f"{self.account_tag}{self._room_tag(room)} 心跳终止: {e}"
                     )
+                    self._mark_failed(room, "watchLive")
                     break
                 raise
             if fixed_minutes is not None and asyncio.get_running_loop().time() - started >= fixed_minutes * 60:
