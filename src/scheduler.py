@@ -1088,7 +1088,5 @@ class Scheduler:
                         worker.ensure_watch()
                 except BiliApiError as e:
                     logger.error(f"{worker.account_tag} 本轮失败: {e}")
-            names = sorted(tasks) + (["观看顺序"] if watch_order else [])
-            logger.info(f"[调度] 一轮调度完成：{', '.join(names)}")
         finally:
             self._rounding = False
