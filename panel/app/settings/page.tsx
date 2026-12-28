@@ -43,9 +43,6 @@ type OverrideField = { name: keyof Settings; label: string; min: number; unit?: 
 type DraftRow = Account & { draftId: number };
 type AccountRow = Account | DraftRow;
 
-// 观看顺序里每个房间固定观看的分钟数，与后端 WATCH_ORDER_MINUTES 一致
-const WATCH_ORDER_MINUTES = 150;
-
 const DRAFTS_SUBMIT = "drafts:submit";
 const draftField = (draftId: number) => `draft_${draftId}`;
 const draftKey = (draftId: number) => `draft-${draftId}`;
@@ -260,43 +257,6 @@ function ModeCard({ task, label }: { task: TaskKey; label: string }) {
           />
         </Form.Item>
       ) : null}
-    </Flex>
-  );
-}
-
-// 观看顺序时间表：按开始时刻估算到 24:00 能排几个房间，再按房间列表推算各房间区间与结束时刻，跨天时标注
-function WatchOrderPlan() {
-  const start = Form.useWatch("watch_order_start") as string | undefined;
-  const rooms = (Form.useWatch("watch_order_rooms") as number[] | undefined) ?? [];
-  const time = normalizeTime(start ?? "");
-  if (!time) return null;
-  const base = Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
-  const capacity = Math.floor((1440 - base) / WATCH_ORDER_MINUTES);
-  const total = base + WATCH_ORDER_MINUTES * rooms.length;
-  const over = rooms.length - capacity;
-  const clock = (minutes: number) =>
-    `${String(Math.floor(minutes / 60) % 24).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-  return (
-    <Flex vertical gap={4} style={{ padding: "14px 0" }}>
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        {time} 到 24:00 可排 {capacity} 个房间
-        {rooms.length === 0 ? "，未设置房间时按亲密度从高到低自动选取" : ""}
-      </Typography.Text>
-      {over > 0 ? (
-        <Typography.Text type="warning" style={{ fontSize: 12 }}>
-          超出 {over} 个，多出的房间会排到次日
-        </Typography.Text>
-      ) : null}
-      {rooms.length > 0 ? (
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          结束时间 {clock(total)}{total >= 1440 ? "（次日）" : ""}
-        </Typography.Text>
-      ) : null}
-      {rooms.map((room, index) => (
-        <Typography.Text key={`${room}-${index}`} type="secondary" style={{ fontSize: 12 }}>
-          {index + 1}. 房间 {room}　{clock(base + WATCH_ORDER_MINUTES * index)}~{clock(base + WATCH_ORDER_MINUTES * (index + 1))}
-        </Typography.Text>
-      ))}
     </Flex>
   );
 }
@@ -995,7 +955,6 @@ export default function SettingsPage() {
                 />
               </Form.Item>
             </SettingRow>
-            <WatchOrderPlan />
       </Card>
 
       <Card title="过滤与轮询" styles={{ body: { paddingTop: 0 } }}>
