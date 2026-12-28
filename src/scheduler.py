@@ -681,18 +681,46 @@ class AccountWorker:
             self.watch_runner = asyncio.create_task(self._watch_runner())
         return 1
 
+    def _watch_order_capacity(self) -> int:
+        # 按开始时刻到 24:00 的剩余时间估算能排几个房间，开始时刻不合法时视为 0
+        hour, _, minute = self.settings.watch_order_start.partition(":")
+        if not (hour.isdigit() and minute.isdigit()):
+            return 0
+        return max((24 * 60 - int(hour) * 60 - int(minute)) // WATCH_ORDER_MINUTES, 0)
+
+    def _auto_watch_order(self) -> list[RoomState]:
+        # 未设置房间列表时按亲密度从高到低自动选取，数量以到 24:00 能排下的为准；已观看完成或储满后未开启观看的不选
+        candidates = []
+        for room in self.state.pending_rooms(self.settings):
+            progress = room.tasks.get("watchLive")
+            if (room.panel_checked and (progress is None or progress.done)) or not self._storage_allows(room, "watch"):
+                continue
+            candidates.append(room)
+        candidates.sort(key=lambda room: room.intimacy, reverse=True)
+        return candidates[: self._watch_order_capacity()]
+
     def queue_watch_order(self) -> None:
         # 按设置的顺序把房间插到观看队列最前，每个房间固定观看 WATCH_ORDER_MINUTES 分钟，已完成的跳过
         start = datetime.now()
+        if self.settings.watch_order_rooms:
+            picked = []
+            for room_id in self.settings.watch_order_rooms:
+                room = self.state.rooms.get(room_id)
+                if room is None:
+                    logger.warning(f"{self.account_tag} 观看顺序里的房间没有粉丝牌，跳过: {room_id}")
+                    continue
+                progress = room.tasks.get("watchLive")
+                if room.panel_checked and (progress is None or progress.done):
+                    continue
+                picked.append(room)
+        else:
+            picked = self._auto_watch_order()
+            logger.info(
+                f"{self.account_tag} 观看顺序未设置房间，按亲密度从高到低自动选取，"
+                f"到 24:00 最多可排 {self._watch_order_capacity()} 个"
+            )
         slots = []
-        for room_id in reversed(self.settings.watch_order_rooms):
-            room = self.state.rooms.get(room_id)
-            if room is None:
-                logger.warning(f"{self.account_tag} 观看顺序里的房间没有粉丝牌，跳过: {room_id}")
-                continue
-            progress = room.tasks.get("watchLive")
-            if room.panel_checked and (progress is None or progress.done):
-                continue
+        for room in reversed(picked):
             self._enqueue_watch(room, WATCH_ORDER_MINUTES, front=True)
             slots.append(room)
         slots.reverse()
@@ -998,9 +1026,9 @@ class Scheduler:
                 await self._run_round(tasks, watch_order=watch_order)
 
     def _watch_order_due(self, now: datetime) -> bool:
-        # 未配置开始时刻或房间列表时不启用；到达时刻且当日未触发才返回 True
+        # 未配置开始时刻时不启用，房间列表为空时到点按亲密度自动选取；到达时刻且当日未触发才返回 True
         start = self.settings.watch_order_start
-        if not start or not self.settings.watch_order_rooms:
+        if not start:
             return False
         today = now.date().isoformat()
         fired = self._fired.setdefault("watch_order", set())

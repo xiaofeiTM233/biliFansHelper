@@ -337,6 +337,30 @@ async def main() -> None:
     assert scheduler._watch_order_due(datetime.now()), "到达开始时刻应触发"
     await scheduler._run_round(set(), watch_order=True)
     assert not scheduler._watch_order_due(datetime.now()), "当天只触发一次"
+
+    # 未设置房间时按亲密度从高到低自动选取，数量按开始时刻到 24:00 能排下的为准
+    stub.watched.clear()
+    for room in worker.state.rooms.values():
+        room.panel_checked = False
+    worker.state.rooms[100].intimacy = 500
+    worker.state.rooms[200].intimacy = 1500
+    worker.state.rooms[300].intimacy = 900
+    worker.settings.watch_order_rooms = []
+    worker.settings.watch_order_start = "21:00"
+    worker.queue_watch_order()
+    assert [entry.room.room_id for entry in worker.watch_queue] == [200], (
+        "21:00 起到 24:00 只能排 1 个，应选亲密度最高的"
+    )
+    await worker.watch_runner
+    stub.watched.clear()
+    for room in worker.state.rooms.values():
+        room.panel_checked = False
+    worker.settings.watch_order_start = "12:00"
+    worker.queue_watch_order()
+    assert [entry.room.room_id for entry in worker.watch_queue] == [200, 300, 100], (
+        "应按亲密度从高到低选取"
+    )
+    await worker.watch_runner
     worker.settings = settings
 
     # 每日弹幕上限与面板上限取小，已发条数以面板进度为准，达到上限后不再发送，上限为 0 视为关闭
