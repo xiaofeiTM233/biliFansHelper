@@ -74,7 +74,7 @@ const TASK_MODE_FIELDS: { task: TaskKey; label: string }[] = [
 // 与后端 ACCOUNT_OVERRIDE_FIELDS 保持一致，模式、时刻与 interval 只走全局
 const OVERRIDE_NUMBERS: OverrideField[] = [
   { name: "like_cd", label: "点赞间隔", min: -1, unit: "秒", help: "-1 表示关闭" },
-  { name: "like_count", label: "点赞次数", min: 1, unit: "次", help: "每个房间每天上报的次数" },
+  { name: "like_rounds", label: "点赞轮数", min: 1, unit: "轮", help: "每个房间每天上报的轮数" },
   { name: "danmaku_cd", label: "弹幕发送间隔", min: 0, unit: "秒" },
   { name: "danmaku_count", label: "单轮弹幕条数", min: 0, unit: "条", help: "0 表示关闭" },
   { name: "danmaku_total", label: "每日弹幕上限", min: 0, unit: "条", help: "每个房间每天最多发送的弹幕条数，不超过任务面板上限" },
@@ -87,7 +87,7 @@ const OVERRIDE_LISTS: { name: ListField; label: string }[] = [
 ];
 
 const FIELD_LABELS: Record<string, string> = {
-  like_count: "点赞次数",
+  like_rounds: "点赞轮数",
   danmaku_mode: "弹幕模式",
   like_mode: "点赞模式",
   watch_mode: "观看模式",
@@ -353,33 +353,59 @@ function RoomPickField({ field, text, onPick }: { field: PickerField; text: stri
   const count = value?.length ?? 0;
   return (
     <>
-      <Form.Item name={field} hidden>
-        <Input />
-      </Form.Item>
+      <Form.Item name={field} hidden />
       <Button onClick={() => onPick(field)}>{count > 0 ? `已选 ${count} 个${text}，点击编辑` : `选择${text}`}</Button>
     </>
   );
 }
 
-// 文字弹幕在弹窗里逐行编辑，确定时去空去重后回写
-function DanmakuPoolModal({ open, value, onCancel, onOk }: { open: boolean; value: string[]; onCancel: () => void; onOk: (pool: string[]) => void }) {
+// 弹幕内容在弹窗里编辑：文字逐行填写，粉丝团表情按序号区间取用；确定时去空去重并校验区间后回写
+function DanmakuContentModal({
+  open,
+  pool,
+  emoteRange,
+  onCancel,
+  onOk,
+}: {
+  open: boolean;
+  pool: string[];
+  emoteRange: (number | null)[];
+  onCancel: () => void;
+  onOk: (pool: string[], emoteRange: (number | null)[]) => void;
+}) {
+  const { message } = App.useApp();
   const [text, setText] = useState("");
+  const [range, setRange] = useState<(number | null)[]>([]);
   useEffect(() => {
-    if (open) setText(value.join("\n"));
-  }, [open, value]);
+    if (open) {
+      setText(pool.join("\n"));
+      setRange(emoteRange);
+    }
+  }, [open, pool, emoteRange]);
+  const submit = () => {
+    const [start, end] = range;
+    const partial = (start == null) !== (end == null);
+    const invalid = start != null && end != null && (start < 1 || end < start);
+    if (partial || invalid) {
+      message.error("粉丝团表情序号需填写完整的起止，且止序号不小于起序号");
+      return;
+    }
+    onOk([...new Set(text.split("\n").map((s) => s.trim()).filter(Boolean))], range);
+  };
   return (
-    <Modal
-      open={open}
-      title="编辑文字弹幕"
-      onCancel={onCancel}
-      onOk={() => onOk([...new Set(text.split("\n").map((s) => s.trim()).filter(Boolean))])}
-      okText="确定"
-      cancelText="取消"
-    >
+    <Modal open={open} title="弹幕内容" onCancel={onCancel} onOk={submit} okText="确定" cancelText="取消">
+      <Typography.Text strong>文字弹幕</Typography.Text>
       <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
         每行一条，发送时与粉丝团表情一起随机取用
       </Typography.Paragraph>
       <Input.TextArea rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder="每行一条弹幕" />
+      <Flex align="center" gap={8} style={{ marginTop: 16 }}>
+        <Typography.Text strong>粉丝团表情</Typography.Text>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          按直播间表情顺序取序号，留空不使用
+        </Typography.Text>
+      </Flex>
+      <RangeInput value={range} onChange={setRange} />
     </Modal>
   );
 }
@@ -578,8 +604,9 @@ export default function SettingsPage() {
     setPicker(null);
   };
 
-  const applyPool = (pool: string[]) => {
+  const applyPool = (pool: string[], emoteRange: (number | null)[]) => {
     form.setFieldValue("danmaku_pool", pool);
+    form.setFieldValue("danmaku_emote_range", emoteRange);
     syncDraft();
     setPoolOpen(false);
   };
@@ -965,7 +992,7 @@ export default function SettingsPage() {
 
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 16 }}>
         <Card title="弹幕" styles={{ body: { paddingTop: 0 } }}>
-                <SettingRow label="发送间隔">
+                <SettingRow label="发送间隔" desc="同一房间两条之间">
                   <NumField name="danmaku_cd" min={0} unit="秒" />
                 </SettingRow>
                 <SettingRow
@@ -977,6 +1004,7 @@ export default function SettingsPage() {
                       </Form.Item>
                     </Space>
                   }
+                  desc="每轮每房间发送数，0 为关闭"
                 >
                   <NumField name="danmaku_count" min={0} unit="条" />
                 </SettingRow>
@@ -986,7 +1014,7 @@ export default function SettingsPage() {
                 >
                   <NumField name="danmaku_total" min={0} unit="条" />
                 </SettingRow>
-                <SettingRow label="文字弹幕" desc="与粉丝团表情一起随机取用">
+                <SettingRow label="弹幕内容" desc="文字与粉丝团表情随机取用">
                   <Form.Item
                     name="danmaku_pool"
                     hidden
@@ -1002,42 +1030,32 @@ export default function SettingsPage() {
                   >
                     <Input />
                   </Form.Item>
-                  <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.danmaku_pool !== cur.danmaku_pool}>
-                    {({ getFieldValue }) => (
-                      <Button onClick={() => setPoolOpen(true)}>
-                        {getFieldValue("danmaku_pool")?.length
-                          ? `已配置 ${getFieldValue("danmaku_pool").length} 条，点击编辑`
-                          : "编辑弹幕"}
-                      </Button>
-                    )}
-                  </Form.Item>
-                </SettingRow>
-                <SettingRow
-                  label="粉丝团表情"
-                  desc="按直播间表情顺序取序号，留空不使用"
-                >
+                  <Form.Item name="danmaku_emote_range" hidden />
                   <Form.Item
-                    name="danmaku_emote_range"
-                    style={{ marginBottom: 0 }}
-                    dependencies={["danmaku_pool"]}
-                    rules={[
-                      {
-                        validator: (_, value: (number | null)[]) => {
-                          const [start, end] = value ?? [];
-                          if (start == null && end == null) return Promise.resolve();
-                          if (start != null && end != null && start >= 1 && end >= start) return Promise.resolve();
-                          return Promise.reject(new Error("请填写完整的起止序号，且止序号不小于起序号"));
-                        },
-                      },
-                    ]}
+                    noStyle
+                    shouldUpdate={(prev: FormValues, cur: FormValues) =>
+                      prev.danmaku_pool !== cur.danmaku_pool || prev.danmaku_emote_range !== cur.danmaku_emote_range
+                    }
                   >
-                    <RangeInput />
+                    {({ getFieldValue }) => {
+                      const pool = (getFieldValue("danmaku_pool") as string[] | undefined) ?? [];
+                      const range = toRange(getFieldValue("danmaku_emote_range"));
+                      const summary = [
+                        pool.length ? `文字 ${pool.length} 条` : "",
+                        range.length ? `表情 第${range[0]}~${range[1]}个` : "",
+                      ].filter(Boolean).join(" · ");
+                      return (
+                        <Button onClick={() => setPoolOpen(true)}>
+                          {summary ? `${summary}，点击编辑` : "编辑弹幕内容"}
+                        </Button>
+                      );
+                    }}
                   </Form.Item>
                 </SettingRow>
         </Card>
 
         <Card title="点赞与观看" styles={{ body: { paddingTop: 0 } }}>
-                <SettingRow label="启用点赞" desc="每个房间每天 1 次">
+                <SettingRow label="启用点赞" desc="关闭后不点赞">
                   <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.like_cd !== cur.like_cd}>
                     {({ getFieldValue }) => (
                       <Flex align="center" gap={8}>
@@ -1059,26 +1077,26 @@ export default function SettingsPage() {
                     )}
                   </Form.Item>
                 </SettingRow>
-                <SettingRow label="点赞次数" desc="每个房间每天上报的次数">
-                  <NumField name="like_count" min={1} unit="次" />
+                <SettingRow label="点赞轮数" desc="每天每房间上报的轮数">
+                  <NumField name="like_rounds" min={1} unit="轮" />
                 </SettingRow>
                 <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.like_cd !== cur.like_cd}>
                   {({ getFieldValue }) => (
-                    <SettingRow label="点赞间隔" desc={getFieldValue("like_cd") === -1 ? "启用点赞后可编辑" : undefined}>
+                    <SettingRow label="点赞间隔" desc={getFieldValue("like_cd") === -1 ? "启用点赞后可编辑" : "同一房间两轮之间"}>
                       <Form.Item name="like_cd" noStyle rules={[{ required: true, message: "请填写数值" }]}>
                         <InputNumber min={-1} addonAfter="秒" style={{ width: 160 }} disabled={getFieldValue("like_cd") === -1} />
                       </Form.Item>
                     </SettingRow>
                   )}
                 </Form.Item>
-                <SettingRow label="观看心跳间隔">
+                <SettingRow label="观看心跳间隔" desc="每包心跳的间隔">
                   <NumField name="watchinglive_cd" min={0} unit="秒" />
                 </SettingRow>
         </Card>
       </div>
 
       <Card title="观看顺序" styles={{ body: { paddingTop: 0 } }}>
-            <SettingRow label="开始时间" desc="每天从此时刻起依次观看，每个房间 150 分钟">
+            <SettingRow label="开始时间" desc="每天到此开始，每个房间 150 分钟">
               <Form.Item
                 name="watch_order_start"
                 noStyle
@@ -1088,7 +1106,7 @@ export default function SettingsPage() {
                 <TimePicker format="HH:mm" minuteStep={5} needConfirm={false} allowClear placeholder="留空不启用" style={{ width: 160 }} />
               </Form.Item>
             </SettingRow>
-            <SettingRow label="观看房间" desc="按顺序依次观看，留空则按亲密度自动选取">
+            <SettingRow label="观看房间" desc="按顺序观看，留空按亲密度自动选">
               <RoomPickField field="watch_order_rooms" text="房间" onPick={setPicker} />
             </SettingRow>
       </Card>
@@ -1113,7 +1131,7 @@ export default function SettingsPage() {
                 )}
               </Form.Item>
             </SettingRow>
-            <SettingRow label="储满操作" desc="牌子储值已满时仍执行的任务">
+            <SettingRow label="储满操作" desc="储值已满时仍执行的任务">
               <Space size={12}>
                 <Form.Item name="storage_full_danmaku" valuePropName="checked" noStyle>
                   <Switch checkedChildren="弹幕" unCheckedChildren="弹幕" />
@@ -1129,7 +1147,7 @@ export default function SettingsPage() {
             <SettingRow label="白名单" desc="非空时只做名单内">
               <RoomPickField field="whitelist" text="主播" onPick={setPicker} />
             </SettingRow>
-            <SettingRow label="黑名单">
+            <SettingRow label="黑名单" desc="名单内主播一律跳过">
               <RoomPickField field="blacklist" text="主播" onPick={setPicker} />
             </SettingRow>
             <SettingRow label="轮询间隔" desc="最小 10 秒">
@@ -1239,9 +1257,10 @@ export default function SettingsPage() {
         onCancel={() => setPicker(null)}
         onOk={applyPicker}
       />
-      <DanmakuPoolModal
+      <DanmakuContentModal
         open={poolOpen}
-        value={form.getFieldValue("danmaku_pool") ?? []}
+        pool={form.getFieldValue("danmaku_pool") ?? []}
+        emoteRange={form.getFieldValue("danmaku_emote_range") ?? []}
         onCancel={() => setPoolOpen(false)}
         onOk={applyPool}
       />

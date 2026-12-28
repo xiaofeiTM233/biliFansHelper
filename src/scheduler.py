@@ -532,7 +532,7 @@ class AccountWorker:
             self._touch()
 
     def start_like(self, room_ids: set[int] | None = None, *, manual: bool = False) -> None:
-        # 点赞任务：开播中的待做房间每天按 like_count 次上报；like_cd=-1 表示关闭
+        # 点赞任务：开播中的待做房间每天按 like_rounds 轮上报；like_cd=-1 表示关闭
         # 开播状态只约束自动调度，手动执行用户点名即上报
         if self.settings.like_cd == -1:
             return
@@ -563,7 +563,7 @@ class AccountWorker:
         # 房间之间间隔 like_cd 串行发送，同一秒并发多条点赞会被服务端静默丢弃
         # 执行与复检解耦：发出即记为已上报并另行延后复检，这里只统计已执行数
         logger.info(
-            f"{self.account_tag} 点赞任务开始：{len(rooms)} 个房间各 {self.settings.like_count} 次"
+            f"{self.account_tag} 点赞任务开始：{len(rooms)} 个房间各 {self.settings.like_rounds} 轮"
         )
         executed = 0
         for index, room in enumerate(rooms):
@@ -580,7 +580,7 @@ class AccountWorker:
         progress = room.tasks.get("like")
         if (not manual and room.live_status != 1) or progress is None or progress.done:
             return False
-        for attempt in range(self.settings.like_count):
+        for attempt in range(self.settings.like_rounds):
             if attempt:
                 await asyncio.sleep(self.settings.like_cd)
             # 点赞请求失败只报错不重试，同样记为已上报，避免下一轮对同一房间反复点赞
