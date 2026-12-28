@@ -57,6 +57,8 @@ const TASK_MODE_OPTIONS: { value: TaskMode; label: string }[] = [
   { value: "auto", label: "自动" },
   { value: "scheduled", label: "定时" },
 ];
+// 观看没有定时模式，按顺序定时观看由观看顺序的开始时间单独控制
+const WATCH_MODE_OPTIONS = TASK_MODE_OPTIONS.filter((option) => option.value !== "scheduled");
 const TASK_MODE_FIELDS: { task: TaskKey; label: string }[] = [
   { task: "danmaku", label: "弹幕" },
   { task: "like", label: "点赞" },
@@ -232,7 +234,7 @@ function ModeCard({ task, label }: { task: TaskKey; label: string }) {
     <Flex vertical gap={12}>
       <Typography.Text strong>{label}任务</Typography.Text>
       <Form.Item name={`${task}_mode`} noStyle>
-        <Segmented options={TASK_MODE_OPTIONS} block />
+        <Segmented options={task === "watch" ? WATCH_MODE_OPTIONS : TASK_MODE_OPTIONS} block />
       </Form.Item>
       {mode === "scheduled" ? (
         <Form.Item

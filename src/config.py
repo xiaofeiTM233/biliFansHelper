@@ -55,6 +55,12 @@ class Settings(BaseModel):
     watch_order_start: str = ""
     watch_order_rooms: list[int] = Field(default_factory=list)
 
+    @field_validator("watch_mode", mode="before")
+    @classmethod
+    def _normalize_watch_mode(cls, mode: str) -> str:
+        # 观看只有手动与自动，按顺序定时观看由 watch_order_start 单独控制；旧配置里的 scheduled 按 auto 处理
+        return "auto" if mode == "scheduled" else mode
+
     @field_validator("danmaku_times", "like_times", "watch_times", "watch_order_start")
     @classmethod
     def _check_times(cls, times: list[str] | str) -> list[str] | str:
