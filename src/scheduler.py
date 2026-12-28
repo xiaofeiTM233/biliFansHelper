@@ -705,8 +705,8 @@ class AccountWorker:
             return 0
         return max((24 * 60 - int(hour) * 60 - int(minute)) // WATCH_ORDER_MINUTES, 0)
 
-    def _auto_watch_order(self) -> list[RoomState]:
-        # 未设置房间列表时按亲密度从高到低自动选取，数量以到 24:00 能排下的为准；已观看完成或储满后未开启观看的不选
+    def _watch_order_candidates(self) -> list[RoomState]:
+        # 自动补排的候选：待做房间里按亲密度从高到低排序，已观看完成或储满后未开启观看的不选
         candidates = []
         for room in self.state.pending_rooms(self.settings):
             progress = room.tasks.get("watchLive")
@@ -714,10 +714,10 @@ class AccountWorker:
                 continue
             candidates.append(room)
         candidates.sort(key=lambda room: room.intimacy, reverse=True)
-        return candidates[: self._watch_order_capacity()]
+        return candidates
 
     def queue_watch_order(self) -> None:
-        # 按设置的顺序把房间插到观看队列最前，每个房间固定观看 WATCH_ORDER_MINUTES 分钟，已完成的跳过
+        # 按设置的顺序把房间插到观看队列最前，每个房间固定观看 WATCH_ORDER_MINUTES 分钟，已完成的跳过，空余位置自动补排
         start = datetime.now()
         if self.settings.watch_order_rooms:
             picked = []
@@ -731,10 +731,20 @@ class AccountWorker:
                     continue
                 picked.append(room)
         else:
-            picked = self._auto_watch_order()
+            picked = []
+        # 已选房间排在前面，到 24:00 还排得下的空余位置按亲密度从高到低自动补排
+        capacity = self._watch_order_capacity()
+        chosen = {room.room_id for room in picked}
+        extra = [
+            room
+            for room in self._watch_order_candidates()
+            if room.room_id not in chosen
+        ]
+        picked += extra[: max(capacity - len(picked), 0)]
+        if extra and len(picked) > len(chosen):
             logger.info(
-                f"{self.account_tag} 观看顺序未设置房间，按亲密度从高到低自动选取，"
-                f"到 24:00 最多可排 {self._watch_order_capacity()} 个"
+                f"{self.account_tag} 观看顺序已选 {len(chosen)} 个，到 24:00 可排 {capacity} 个，"
+                f"空余 {len(picked) - len(chosen)} 个位置按亲密度从高到低补排"
             )
         slots = []
         for room in reversed(picked):

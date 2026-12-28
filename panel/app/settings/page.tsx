@@ -48,6 +48,16 @@ type PickedRoom = { room_id: number; anchor_id: number; nick: string };
 // 以房间号或主播 uid 为键的选择器模式
 type PickerField = "watch_order_rooms" | "whitelist" | "blacklist";
 
+// 观看顺序里每个房间固定观看的分钟数，与后端 WATCH_ORDER_MINUTES 一致
+const WATCH_ORDER_MINUTES = 150;
+
+// 按开始时刻估算到 24:00 能排几个房间，未设置开始时刻时返回 null 表示不限制
+function watchOrderCapacity(start: string | undefined): number | null {
+  if (!start || !/^([01]\d|2[0-3]):[0-5]\d$/.test(start)) return null;
+  const minutes = Number(start.slice(0, 2)) * 60 + Number(start.slice(3));
+  return Math.max(Math.floor((1440 - minutes) / WATCH_ORDER_MINUTES), 0);
+}
+
 // 添加账号的草稿行只存在于前端，保存成功后由服务端返回的账号替代
 type DraftRow = Account & { draftId: number };
 type AccountRow = Account | DraftRow;
@@ -272,6 +282,7 @@ function RoomPickerModal({
   rooms,
   mode,
   value,
+  limit,
   onCancel,
   onOk,
 }: {
@@ -280,6 +291,8 @@ function RoomPickerModal({
   rooms: PickedRoom[];
   mode: "room" | "anchor";
   value: number[];
+  // 最多可选数量，观看顺序按开始时刻到 24:00 的可排数限制，null 为不限制
+  limit: number | null;
   onCancel: () => void;
   onOk: (ids: number[]) => void;
 }) {
@@ -289,6 +302,7 @@ function RoomPickerModal({
     if (open) setPicked(value);
   }, [open, value]);
   const label = new Map(rooms.map((room) => [keyOf(room), room]));
+  const full = limit !== null && picked.length >= limit;
   const move = (index: number, delta: number) =>
     setPicked((prev) => {
       const next = [...prev];
@@ -297,10 +311,18 @@ function RoomPickerModal({
     });
   return (
     <Modal open={open} title={title} onCancel={onCancel} onOk={() => onOk(picked)} okText="确定" cancelText="取消" width={520}>
+      {limit !== null ? (
+        <Typography.Text type="secondary" style={{ fontSize: 12, display: "block", marginBottom: 8 }}>
+          {full
+            ? `已排满，到 24:00 最多可排 ${limit} 个房间`
+            : `到 24:00 还可添加 ${limit - picked.length} 个房间，空余位置会按亲密度自动补排`}
+        </Typography.Text>
+      ) : null}
       <Select
         showSearch
         value={null}
-        placeholder="搜索主播昵称或房间号后添加"
+        disabled={full}
+        placeholder={full ? "已排满" : "搜索主播昵称或房间号后添加"}
         optionFilterProp="label"
         options={rooms
           .filter((room) => !picked.includes(keyOf(room)))
@@ -516,6 +538,7 @@ export default function SettingsPage() {
   const [rooms, setRooms] = useState<PickedRoom[]>([]);
   const [picker, setPicker] = useState<PickerField | null>(null);
   const [poolOpen, setPoolOpen] = useState(false);
+  const watchOrderStart = Form.useWatch("watch_order_start", form) as string | undefined;
 
   const load = useCallback(async () => {
     const [data, accountList, medals] = await Promise.all([
@@ -1089,7 +1112,7 @@ export default function SettingsPage() {
                 <TimePicker format="HH:mm" minuteStep={5} needConfirm={false} allowClear placeholder="留空不启用" style={{ width: 160 }} />
               </Form.Item>
             </SettingRow>
-            <SettingRow label="观看房间" desc="按顺序观看，留空按亲密度自动选">
+            <SettingRow label="观看房间" desc="按顺序观看，空余位置按亲密度补排">
               <RoomPickField field="watch_order_rooms" text="房间" onPick={setPicker} />
             </SettingRow>
       </Card>
@@ -1236,6 +1259,7 @@ export default function SettingsPage() {
         }
         rooms={rooms}
         mode={picker === "watch_order_rooms" ? "room" : "anchor"}
+        limit={picker === "watch_order_rooms" ? watchOrderCapacity(watchOrderStart) : null}
         value={picker ? ((form.getFieldValue(picker) as number[] | undefined) ?? []) : []}
         onCancel={() => setPicker(null)}
         onOk={applyPicker}

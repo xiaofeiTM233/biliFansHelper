@@ -336,7 +336,8 @@ async def main() -> None:
     )
     worker.queue_watch_order()
     queued = [(entry.room.room_id, entry.fixed_minutes) for entry in worker.watch_queue]
-    assert queued == [(200, 150), (100, 150)], f"观看顺序应按设置顺序固定时长: {queued}"
+    # 已选 200、100 排在前面，00:00 开始可排 9 个，空余位置按亲密度补上 300
+    assert queued == [(200, 150), (100, 150), (300, 150)], f"观看顺序应按设置顺序固定时长并补排: {queued}"
     await worker.watch_runner
     scheduler.settings.watch_order_start = "00:00"
     scheduler.settings.watch_order_rooms = [200, 100]
@@ -365,6 +366,17 @@ async def main() -> None:
     worker.queue_watch_order()
     assert [entry.room.room_id for entry in worker.watch_queue] == [200, 300, 100], (
         "应按亲密度从高到低选取"
+    )
+    await worker.watch_runner
+
+    # 已选房间排在前面，空余位置按亲密度从高到低补排
+    stub.watched.clear()
+    for room in worker.state.rooms.values():
+        room.panel_checked = False
+    worker.settings.watch_order_rooms = [100]
+    worker.queue_watch_order()
+    assert [entry.room.room_id for entry in worker.watch_queue] == [100, 200, 300], (
+        "已选房间应排在前面，其余按亲密度补排"
     )
     await worker.watch_runner
     worker.settings = settings
