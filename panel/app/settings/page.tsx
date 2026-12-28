@@ -174,25 +174,8 @@ function avatarText(name: string): string {
 }
 
 function changedKeys(draft: FormValues, saved: Settings): string[] {
-  const keys: (keyof Settings)[] = [
-    "danmaku_mode",
-    "like_mode",
-    "watch_mode",
-    "danmaku_times",
-    "like_times",
-    "watch_times",
-    "like_cd",
-    "danmaku_cd",
-    "danmaku_count",
-    "danmaku_total",
-    "danmaku_pool",
-    "danmaku_emote_range",
-    "watchinglive_cd",
-    "min_intimacy_threshold",
-    "whitelist",
-    "blacklist",
-    "interval",
-  ];
+  // 以服务端返回的全部字段为准，新增设置项不需要再手动登记
+  const keys = Object.keys(saved) as (keyof Settings)[];
   const current = toSettings(draft);
   return keys.filter((key) => {
     const a = current[key];
