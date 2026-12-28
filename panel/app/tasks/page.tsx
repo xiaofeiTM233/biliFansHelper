@@ -326,7 +326,7 @@ function StatusCell({ room, settings }: { room: Room; settings: Settings | null 
   const st = roomStatus(room, settings);
   return (
     <Flex align="center" gap={8}>
-      <Tooltip title={`${live ? "正在直播" : "当前未开播"}，点击在新标签页打开直播间`}>
+      <Tooltip title="打开直播间">
         <Typography.Link
           href={`https://live.bilibili.com/${room.room_id}`}
           target="_blank"
@@ -424,7 +424,7 @@ function ActionCell({
   // 执行入口不按任务面板与开播状态门禁，两者由后端在执行前按需拉取
   return (
     <Flex align="center" gap={8}>
-      <Tooltip title="刷新该直播间的任务状态">
+      <Tooltip title="刷新状态">
         <Button
           size="small"
           icon={<Icon name="reload" size={12} />}
@@ -432,7 +432,7 @@ function ActionCell({
           onClick={() => onRefresh(row)}
         />
       </Tooltip>
-      <Tooltip title={orderPosition >= 0 ? `已在观看列表，排在第 ${orderPosition + 1} 个` : "加入观看列表，按顺序依次观看"}>
+      <Tooltip title={orderPosition >= 0 ? `已在观看列表（第 ${orderPosition + 1} 个）` : "加入观看列表"}>
         <Button
           size="small"
           icon={<Icon name="listPlus" size={12} />}
@@ -445,7 +445,7 @@ function ActionCell({
         menu={{ items, onClick: ({ key }) => onRun(row, key) }}
         trigger={["click"]}
       >
-        <Tooltip title="选择要执行的任务">
+        <Tooltip title="执行任务">
           <Button
             size="small"
             icon={<Icon name="down" size={12} />}
@@ -727,13 +727,13 @@ export default function TasksPage() {
             menu={{ items: triggerItems, onClick: ({ key }) => triggerTask(key) }}
             trigger={["click"]}
           >
-            <Tooltip title={`按任务类型对${scopeName}触发执行，按开播状态自动路由`}>
+            <Tooltip title={`对${scopeName}执行所选任务`}>
               <Button icon={<Icon name="down" size={12} />} iconPosition="end">
                 执行
               </Button>
             </Tooltip>
           </Dropdown>
-          <Tooltip title={`按自动路由对${scopeName}触发一轮完整任务`}>
+          <Tooltip title={`对${scopeName}执行全部任务`}>
             <Button
               type="primary"
               icon={<Icon name="play" />}
