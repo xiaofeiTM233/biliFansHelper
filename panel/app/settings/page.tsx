@@ -353,13 +353,30 @@ function RoomPickerModal({
 }
 
 // 以按钮形式展示已选数量，点击打开选择器；字段本身用隐藏输入注册进表单
-function RoomPickField({ field, text, onPick }: { field: PickerField; text: string; onPick: (field: PickerField) => void }) {
+function RoomPickField({
+  field,
+  text,
+  limit,
+  onPick,
+}: {
+  field: PickerField;
+  text: string;
+  // 可排总数，仅观看顺序在有开始时间且开启补位时传入
+  limit?: number | null;
+  onPick: (field: PickerField) => void;
+}) {
   const value = Form.useWatch(field) as number[] | undefined;
   const count = value?.length ?? 0;
+  const label =
+    count > 0
+      ? `已选 ${count}${limit != null ? ` / 可排 ${limit}` : ""} 个${text}，点击编辑`
+      : limit != null
+        ? `可排 ${limit} 个${text}，点击选择`
+        : `选择${text}`;
   return (
     <>
       <Form.Item name={field} hidden />
-      <Button onClick={() => onPick(field)}>{count > 0 ? `已选 ${count} 个${text}，点击编辑` : `选择${text}`}</Button>
+      <Button onClick={() => onPick(field)}>{label}</Button>
     </>
   );
 }
@@ -539,6 +556,10 @@ export default function SettingsPage() {
   const [picker, setPicker] = useState<PickerField | null>(null);
   const [poolOpen, setPoolOpen] = useState(false);
   const watchOrderStart = Form.useWatch("watch_order_start", form) as string | undefined;
+  const watchOrderAutofill = Form.useWatch("watch_order_autofill", form) as boolean | undefined;
+  // 可排总数按开始时刻到 24:00 估算；未填开始时间或关闭补位时不限制
+  const watchOrderLimit =
+    watchOrderAutofill !== false ? watchOrderCapacity(watchOrderStart) : null;
 
   const load = useCallback(async () => {
     const [data, accountList, medals] = await Promise.all([
@@ -1112,8 +1133,18 @@ export default function SettingsPage() {
                 <TimePicker format="HH:mm" minuteStep={5} needConfirm={false} allowClear placeholder="留空不启用" style={{ width: 160 }} />
               </Form.Item>
             </SettingRow>
-            <SettingRow label="观看房间" desc="按顺序观看，空余位置按亲密度补排">
-              <RoomPickField field="watch_order_rooms" text="房间" onPick={setPicker} />
+            <SettingRow label="观看房间" desc="按顺序观看，按开始时间算可排总数">
+              <RoomPickField
+                field="watch_order_rooms"
+                text="房间"
+                limit={watchOrderLimit}
+                onPick={setPicker}
+              />
+            </SettingRow>
+            <SettingRow label="自动补位" desc="空余位置按亲密度从高到低补满">
+              <Form.Item name="watch_order_autofill" valuePropName="checked" noStyle>
+                <Switch />
+              </Form.Item>
             </SettingRow>
       </Card>
 
@@ -1259,7 +1290,7 @@ export default function SettingsPage() {
         }
         rooms={rooms}
         mode={picker === "watch_order_rooms" ? "room" : "anchor"}
-        limit={picker === "watch_order_rooms" ? watchOrderCapacity(watchOrderStart) : null}
+        limit={picker === "watch_order_rooms" ? watchOrderLimit : null}
         value={picker ? ((form.getFieldValue(picker) as number[] | undefined) ?? []) : []}
         onCancel={() => setPicker(null)}
         onOk={applyPicker}

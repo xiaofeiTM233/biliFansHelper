@@ -379,6 +379,15 @@ async def main() -> None:
         "已选房间应排在前面，其余按亲密度补排"
     )
     await worker.watch_runner
+
+    # 关闭自动补位后只看已选房间
+    stub.watched.clear()
+    for room in worker.state.rooms.values():
+        room.panel_checked = False
+    worker.settings.watch_order_autofill = False
+    worker.queue_watch_order()
+    assert [entry.room.room_id for entry in worker.watch_queue] == [100], "关闭补位后不应自动补排"
+    await worker.watch_runner
     worker.settings = settings
 
     # 每日弹幕上限与面板上限取小，已发条数以面板进度为准，达到上限后不再发送，上限为 0 视为关闭

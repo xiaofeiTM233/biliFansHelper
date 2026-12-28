@@ -732,20 +732,21 @@ class AccountWorker:
                 picked.append(room)
         else:
             picked = []
-        # 已选房间排在前面，到 24:00 还排得下的空余位置按亲密度从高到低自动补排
+        # 开启自动补位时，已选房间排在前面，到 24:00 还排得下的空余位置按亲密度从高到低补满
         capacity = self._watch_order_capacity()
         chosen = {room.room_id for room in picked}
-        extra = [
-            room
-            for room in self._watch_order_candidates()
-            if room.room_id not in chosen
-        ]
-        picked += extra[: max(capacity - len(picked), 0)]
-        if extra and len(picked) > len(chosen):
-            logger.info(
-                f"{self.account_tag} 观看顺序已选 {len(chosen)} 个，到 24:00 可排 {capacity} 个，"
-                f"空余 {len(picked) - len(chosen)} 个位置按亲密度从高到低补排"
-            )
+        if self.settings.watch_order_autofill:
+            extra = [
+                room
+                for room in self._watch_order_candidates()
+                if room.room_id not in chosen
+            ]
+            picked += extra[: max(capacity - len(picked), 0)]
+            if extra and len(picked) > len(chosen):
+                logger.info(
+                    f"{self.account_tag} 观看顺序已选 {len(chosen)} 个，到 24:00 可排 {capacity} 个，"
+                    f"空余 {len(picked) - len(chosen)} 个位置按亲密度从高到低补位"
+                )
         slots = []
         for room in reversed(picked):
             self._enqueue_watch(room, WATCH_ORDER_MINUTES, front=True)

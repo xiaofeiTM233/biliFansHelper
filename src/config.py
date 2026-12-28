@@ -56,6 +56,8 @@ class Settings(BaseModel):
     # 观看顺序：每天从该时刻起按房间列表依次观看，每个房间固定时长；列表为空或无时刻则不启用
     watch_order_start: str = ""
     watch_order_rooms: list[int] = Field(default_factory=list)
+    # 自动补位：已选房间排完后，空余位置按亲密度从高到低补满；关闭时只看已选房间
+    watch_order_autofill: bool = True
 
     @field_validator("watch_mode", mode="before")
     @classmethod

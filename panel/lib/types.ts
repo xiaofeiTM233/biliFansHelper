@@ -71,6 +71,7 @@ export type Settings = {
   interval: number;
   watch_order_start: string;
   watch_order_rooms: number[];
+  watch_order_autofill: boolean;
 };
 
 export type LogItem = { time: string; level: string; message: string };
