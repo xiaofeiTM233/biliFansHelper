@@ -2,7 +2,7 @@
 "use client";
 
 import { api } from "@/lib/api";
-import type { Account, Settings, TaskMode } from "@/lib/types";
+import type { Account, AccountMedals, Settings, TaskMode } from "@/lib/types";
 import {
   App,
   Button,
@@ -13,6 +13,7 @@ import {
   Form,
   Input,
   InputNumber,
+  Modal,
   Popconfirm,
   Segmented,
   Select,
@@ -21,9 +22,12 @@ import {
   Switch,
   Table,
   Tag,
+  TimePicker,
   Tooltip,
   Typography,
 } from "antd";
+import { ArrowDownOutlined, ArrowUpOutlined, CloseOutlined } from "@ant-design/icons";
+import dayjs, { type Dayjs } from "dayjs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnsType } from "antd/es/table";
 
@@ -38,6 +42,11 @@ type FormValues = Omit<Settings, TimesField | "danmaku_emote_range"> & Record<Ti
 type TaskKey = "danmaku" | "like" | "watch";
 
 type OverrideField = { name: keyof Settings; label: string; min: number; unit?: string; help?: string };
+
+// 选择器里可选的房间，来自各账号已缓存的粉丝牌列表
+type PickedRoom = { room_id: number; anchor_id: number; nick: string };
+// 以房间号或主播 uid 为键的选择器模式
+type PickerField = "watch_order_rooms" | "whitelist" | "blacklist";
 
 // 添加账号的草稿行只存在于前端，保存成功后由服务端返回的账号替代
 type DraftRow = Account & { draftId: number };
@@ -65,6 +74,7 @@ const TASK_MODE_FIELDS: { task: TaskKey; label: string }[] = [
 // 与后端 ACCOUNT_OVERRIDE_FIELDS 保持一致，模式、时刻与 interval 只走全局
 const OVERRIDE_NUMBERS: OverrideField[] = [
   { name: "like_cd", label: "点赞间隔", min: -1, unit: "秒", help: "-1 表示关闭" },
+  { name: "like_count", label: "点赞次数", min: 1, unit: "次", help: "每个房间每天上报的次数" },
   { name: "danmaku_cd", label: "弹幕发送间隔", min: 0, unit: "秒" },
   { name: "danmaku_count", label: "单轮弹幕条数", min: 0, unit: "条", help: "0 表示关闭" },
   { name: "danmaku_total", label: "每日弹幕上限", min: 0, unit: "条", help: "每个房间每天最多发送的弹幕条数，不超过任务面板上限" },
@@ -77,6 +87,7 @@ const OVERRIDE_LISTS: { name: ListField; label: string }[] = [
 ];
 
 const FIELD_LABELS: Record<string, string> = {
+  like_count: "点赞次数",
   danmaku_mode: "弹幕模式",
   like_mode: "点赞模式",
   watch_mode: "观看模式",
@@ -225,8 +236,15 @@ function SettingRow({
 }
 
 // 定时模式下在下方展开时刻输入
-function ModeCard({ task, label }: { task: TaskKey; label: string }) {
+// 定时模式用时间选择器逐个添加时刻，已添加的以可关闭标签展示，表单里存 HH:MM 字符串数组
+function ModeCard({ task, label, onChange }: { task: TaskKey; label: string; onChange: () => void }) {
+  const form = Form.useFormInstance();
   const mode = Form.useWatch(`${task}_mode`) as TaskMode | undefined;
+  const times = (Form.useWatch(`${task}_times`) as string[] | undefined) ?? [];
+  const setTimes = (next: string[]) => {
+    form.setFieldValue(`${task}_times`, [...new Set(next)].sort());
+    onChange();
+  };
   return (
     <Flex vertical gap={12}>
       <Typography.Text strong>{label}任务</Typography.Text>
@@ -234,30 +252,135 @@ function ModeCard({ task, label }: { task: TaskKey; label: string }) {
         <Segmented options={task === "watch" ? WATCH_MODE_OPTIONS : TASK_MODE_OPTIONS} block />
       </Form.Item>
       {mode === "scheduled" ? (
-        <Form.Item
-          name={`${task}_times`}
-          style={{ marginBottom: 0 }}
-          rules={[
-            { required: true, message: "定时模式至少填写一个时刻" },
-            {
-              validator: (_, value: string[]) => {
-                if ((value ?? []).every((t) => normalizeTime(t))) return Promise.resolve();
-                return Promise.reject(new Error("时刻格式应为 HH:MM"));
-              },
-            },
-          ]}
-        >
-          <Select
-            mode="tags"
-            placeholder="输入时刻后回车"
-            tokenSeparators={[",", "，", " "]}
-            open={false}
-            suffixIcon={null}
-            style={{ width: "100%" }}
-          />
-        </Form.Item>
+        <>
+          <Form.Item
+            name={`${task}_times`}
+            hidden
+            rules={[{ validator: (_, value: string[]) => (value ?? []).length > 0 ? Promise.resolve() : Promise.reject(new Error("定时模式至少选择一个时刻")) }]}
+          >
+            <Input />
+          </Form.Item>
+          <Flex align="center" gap={8} wrap>
+            {times.map((t) => (
+              <Tag key={t} closable onClose={() => setTimes(times.filter((x) => x !== t))}>
+                {t}
+              </Tag>
+            ))}
+            <TimePicker
+              format="HH:mm"
+              minuteStep={5}
+              needConfirm={false}
+              allowClear={false}
+              placeholder="添加时刻"
+              onChange={(value: Dayjs | null) => value && setTimes([...times, value.format("HH:mm")])}
+              style={{ width: 120 }}
+            />
+          </Flex>
+        </>
       ) : null}
     </Flex>
+  );
+}
+
+// 房间选择器：从已缓存的粉丝牌房间里搜索添加，已选列表可调顺序，确定时按当前顺序回写表单字段
+function RoomPickerModal({
+  open,
+  title,
+  rooms,
+  mode,
+  value,
+  onCancel,
+  onOk,
+}: {
+  open: boolean;
+  title: string;
+  rooms: PickedRoom[];
+  mode: "room" | "anchor";
+  value: number[];
+  onCancel: () => void;
+  onOk: (ids: number[]) => void;
+}) {
+  const keyOf = (room: PickedRoom) => (mode === "room" ? room.room_id : room.anchor_id);
+  const [picked, setPicked] = useState<number[]>([]);
+  useEffect(() => {
+    if (open) setPicked(value);
+  }, [open, value]);
+  const label = new Map(rooms.map((room) => [keyOf(room), room]));
+  const move = (index: number, delta: number) =>
+    setPicked((prev) => {
+      const next = [...prev];
+      [next[index], next[index + delta]] = [next[index + delta], next[index]];
+      return next;
+    });
+  return (
+    <Modal open={open} title={title} onCancel={onCancel} onOk={() => onOk(picked)} okText="确定" cancelText="取消" width={520}>
+      <Select
+        showSearch
+        value={null}
+        placeholder="搜索主播昵称或房间号后添加"
+        optionFilterProp="label"
+        options={rooms
+          .filter((room) => !picked.includes(keyOf(room)))
+          .map((room) => ({ value: keyOf(room), label: `${room.nick || "未知"} · ${room.room_id}` }))}
+        onChange={(key: number | null) => key != null && setPicked((prev) => [...prev, key])}
+        style={{ width: "100%", marginBottom: 12 }}
+      />
+      <Flex vertical gap={6}>
+        {picked.length === 0 ? (
+          <Typography.Text type="secondary">尚未选择</Typography.Text>
+        ) : null}
+        {picked.map((key, index) => (
+          <Flex key={key} align="center" gap={4}>
+            <Typography.Text style={{ flex: 1 }}>
+              {index + 1}. {label.get(key)?.nick || "未知"}
+              <Typography.Text type="secondary" style={{ marginLeft: 8 }}>
+                {mode === "room" ? `房间 ${key}` : `UID ${key}`}
+              </Typography.Text>
+            </Typography.Text>
+            <Button size="small" type="text" icon={<ArrowUpOutlined />} disabled={index === 0} onClick={() => move(index, -1)} />
+            <Button size="small" type="text" icon={<ArrowDownOutlined />} disabled={index === picked.length - 1} onClick={() => move(index, 1)} />
+            <Button size="small" type="text" danger icon={<CloseOutlined />} onClick={() => setPicked((prev) => prev.filter((k) => k !== key))} />
+          </Flex>
+        ))}
+      </Flex>
+    </Modal>
+  );
+}
+
+// 以按钮形式展示已选数量，点击打开选择器；字段本身用隐藏输入注册进表单
+function RoomPickField({ field, text, onPick }: { field: PickerField; text: string; onPick: (field: PickerField) => void }) {
+  const value = Form.useWatch(field) as number[] | undefined;
+  const count = value?.length ?? 0;
+  return (
+    <>
+      <Form.Item name={field} hidden>
+        <Input />
+      </Form.Item>
+      <Button onClick={() => onPick(field)}>{count > 0 ? `已选 ${count} 个${text}，点击编辑` : `选择${text}`}</Button>
+    </>
+  );
+}
+
+// 文字弹幕在弹窗里逐行编辑，确定时去空去重后回写
+function DanmakuPoolModal({ open, value, onCancel, onOk }: { open: boolean; value: string[]; onCancel: () => void; onOk: (pool: string[]) => void }) {
+  const [text, setText] = useState("");
+  useEffect(() => {
+    if (open) setText(value.join("\n"));
+  }, [open, value]);
+  return (
+    <Modal
+      open={open}
+      title="编辑文字弹幕"
+      onCancel={onCancel}
+      onOk={() => onOk([...new Set(text.split("\n").map((s) => s.trim()).filter(Boolean))])}
+      okText="确定"
+      cancelText="取消"
+    >
+      <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
+        每行一条，发送时与粉丝团表情一起随机取用
+      </Typography.Paragraph>
+      <Input.TextArea rows={8} value={text} onChange={(e) => setText(e.target.value)} placeholder="每行一条弹幕" />
+    </Modal>
   );
 }
 
@@ -381,12 +504,24 @@ export default function SettingsPage() {
   const [likeCdBeforeOff, setLikeCdBeforeOff] = useState<number>(2);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
+  const [rooms, setRooms] = useState<PickedRoom[]>([]);
+  const [picker, setPicker] = useState<PickerField | null>(null);
+  const [poolOpen, setPoolOpen] = useState(false);
 
   const load = useCallback(async () => {
-    const [data, accountList] = await Promise.all([
+    const [data, accountList, medals] = await Promise.all([
       api<Settings>("/api/settings"),
       api<Account[]>("/api/accounts"),
+      api<AccountMedals[]>("/api/medals").catch(() => []),
     ]);
+    // 选择器用到的房间来自各账号已缓存的粉丝牌，按房间号去重
+    const seen = new Set<number>();
+    setRooms(
+      medals
+        .flatMap((item) => item.rooms)
+        .filter((room) => !seen.has(room.room_id) && seen.add(room.room_id))
+        .map((room) => ({ room_id: room.room_id, anchor_id: room.anchor_id, nick: room.nick })),
+    );
     const values = toFormValues(data);
     form.setFieldsValue(values);
     setSaved(data);
@@ -433,6 +568,21 @@ export default function SettingsPage() {
 
   // 失焦即保存：上下箭头、滚动等调节不会触发值变化事件，因此以失焦时的实际表单值为准
   const autosave = () => syncDraft();
+
+  // 选择器确定后按返回顺序回写字段并触发自动保存
+  const applyPicker = (ids: number[]) => {
+    if (picker) {
+      form.setFieldValue(picker, ids);
+      syncDraft();
+    }
+    setPicker(null);
+  };
+
+  const applyPool = (pool: string[]) => {
+    form.setFieldValue("danmaku_pool", pool);
+    syncDraft();
+    setPoolOpen(false);
+  };
 
   const discard = () => {
     if (!saved) return;
@@ -807,7 +957,7 @@ export default function SettingsPage() {
       <Card title="任务触发" extra={<Typography.Text type="secondary">弹幕仅未开播房间；点赞仅开播房间；观看按顺序单线程进行</Typography.Text>} styles={{ body: { paddingTop: 0 } }}>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16 }}>
             {TASK_MODE_FIELDS.map((field) => (
-              <ModeCard key={field.task} {...field} />
+              <ModeCard key={field.task} {...field} onChange={autosave} />
             ))}
           </div>
 
@@ -839,7 +989,7 @@ export default function SettingsPage() {
                 <SettingRow label="文字弹幕" desc="与粉丝团表情一起随机取用">
                   <Form.Item
                     name="danmaku_pool"
-                    style={{ marginBottom: 0 }}
+                    hidden
                     dependencies={["danmaku_emote_range"]}
                     rules={[
                       {
@@ -850,7 +1000,16 @@ export default function SettingsPage() {
                       },
                     ]}
                   >
-                    <Select mode="tags" placeholder="输入弹幕后回车" open={false} suffixIcon={null} style={{ width: 320 }} />
+                    <Input />
+                  </Form.Item>
+                  <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.danmaku_pool !== cur.danmaku_pool}>
+                    {({ getFieldValue }) => (
+                      <Button onClick={() => setPoolOpen(true)}>
+                        {getFieldValue("danmaku_pool")?.length
+                          ? `已配置 ${getFieldValue("danmaku_pool").length} 条，点击编辑`
+                          : "编辑弹幕"}
+                      </Button>
+                    )}
                   </Form.Item>
                 </SettingRow>
                 <SettingRow
@@ -900,6 +1059,9 @@ export default function SettingsPage() {
                     )}
                   </Form.Item>
                 </SettingRow>
+                <SettingRow label="点赞次数" desc="每个房间每天上报的次数">
+                  <NumField name="like_count" min={1} unit="次" />
+                </SettingRow>
                 <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.like_cd !== cur.like_cd}>
                   {({ getFieldValue }) => (
                     <SettingRow label="点赞间隔" desc={getFieldValue("like_cd") === -1 ? "启用点赞后可编辑" : undefined}>
@@ -920,40 +1082,14 @@ export default function SettingsPage() {
               <Form.Item
                 name="watch_order_start"
                 noStyle
-                rules={[
-                  {
-                    validator: (_, value: string) =>
-                      !value || normalizeTime(value)
-                        ? Promise.resolve()
-                        : Promise.reject(new Error("时刻格式应为 HH:MM")),
-                  },
-                ]}
+                getValueProps={(value: string | undefined) => ({ value: value ? dayjs(value, "HH:mm") : null })}
+                normalize={(value: Dayjs | null) => (value ? value.format("HH:mm") : "")}
               >
-                <Input placeholder="HH:MM，留空不启用" style={{ width: 160 }} />
+                <TimePicker format="HH:mm" minuteStep={5} needConfirm={false} allowClear placeholder="留空不启用" style={{ width: 160 }} />
               </Form.Item>
             </SettingRow>
-            <SettingRow label="观看房间" desc="按填写顺序依次观看，留空则按亲密度自动选取">
-              <Form.Item
-                name="watch_order_rooms"
-                noStyle
-                rules={[
-                  {
-                    validator: (_, v: string[]) =>
-                      (v ?? []).every((t) => /^\d+$/.test(String(t)))
-                        ? Promise.resolve()
-                        : Promise.reject(new Error("请输入数字房间号")),
-                  },
-                ]}
-              >
-                <Select
-                  mode="tags"
-                  placeholder="输入房间号，回车确认"
-                  tokenSeparators={[",", "，", " "]}
-                  open={false}
-                  suffixIcon={null}
-                  style={{ width: 420, maxWidth: "100%" }}
-                />
-              </Form.Item>
+            <SettingRow label="观看房间" desc="按顺序依次观看，留空则按亲密度自动选取">
+              <RoomPickField field="watch_order_rooms" text="房间" onPick={setPicker} />
             </SettingRow>
       </Card>
 
@@ -991,36 +1127,10 @@ export default function SettingsPage() {
               </Space>
             </SettingRow>
             <SettingRow label="白名单" desc="非空时只做名单内">
-              <Form.Item
-                name="whitelist"
-                noStyle
-                rules={[{ validator: (_, v: string[]) => ((v ?? []).every((t) => /^\d+$/.test(t)) ? Promise.resolve() : Promise.reject(new Error("请输入数字 uid"))) }]}
-              >
-                <Select
-                  mode="tags"
-                  placeholder="输入主播 UID，回车确认"
-                  tokenSeparators={[",", "，", " "]}
-                  open={false}
-                  suffixIcon={null}
-                  style={{ width: 420, maxWidth: "100%" }}
-                />
-              </Form.Item>
+              <RoomPickField field="whitelist" text="主播" onPick={setPicker} />
             </SettingRow>
             <SettingRow label="黑名单">
-              <Form.Item
-                name="blacklist"
-                noStyle
-                rules={[{ validator: (_, v: string[]) => ((v ?? []).every((t) => /^\d+$/.test(t)) ? Promise.resolve() : Promise.reject(new Error("请输入数字 uid"))) }]}
-              >
-                <Select
-                  mode="tags"
-                  placeholder="输入主播 UID，回车确认"
-                  tokenSeparators={[",", "，", " "]}
-                  open={false}
-                  suffixIcon={null}
-                  style={{ width: 420, maxWidth: "100%" }}
-                />
-              </Form.Item>
+              <RoomPickField field="blacklist" text="主播" onPick={setPicker} />
             </SettingRow>
             <SettingRow label="轮询间隔" desc="最小 10 秒">
               <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.interval !== cur.interval}>
@@ -1113,6 +1223,28 @@ export default function SettingsPage() {
           </Form>
         </Flex>
       </Drawer>
+
+      <RoomPickerModal
+        open={picker !== null}
+        title={
+          picker === "watch_order_rooms"
+            ? "选择观看房间"
+            : picker === "whitelist"
+              ? "选择白名单主播"
+              : "选择黑名单主播"
+        }
+        rooms={rooms}
+        mode={picker === "watch_order_rooms" ? "room" : "anchor"}
+        value={picker ? ((form.getFieldValue(picker) as number[] | undefined) ?? []) : []}
+        onCancel={() => setPicker(null)}
+        onOk={applyPicker}
+      />
+      <DanmakuPoolModal
+        open={poolOpen}
+        value={form.getFieldValue("danmaku_pool") ?? []}
+        onCancel={() => setPoolOpen(false)}
+        onOk={applyPool}
+      />
     </Flex>
   );
 }

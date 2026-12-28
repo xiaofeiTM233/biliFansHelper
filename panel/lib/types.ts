@@ -55,6 +55,7 @@ export type Settings = {
   like_times: string[];
   watch_times: string[];
   like_cd: number;
+  like_count: number;
   danmaku_cd: number;
   danmaku_count: number;
   danmaku_total: number;

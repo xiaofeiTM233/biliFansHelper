@@ -31,6 +31,8 @@ class Settings(BaseModel):
     watch_times: list[str] = Field(default_factory=list)
     # 点赞间隔秒，-1 表示关闭；点赞总量固定 300 次（30x10）不进配置
     like_cd: int = Field(default=2, ge=-1)
+    # 每个房间每天点赞上报的次数，单次上报 click_time=300
+    like_count: int = Field(default=1, ge=1, le=20)
     # 弹幕间隔秒、单轮条数、每房间每日总条数
     danmaku_cd: int = Field(default=10, ge=0)
     danmaku_count: int = Field(default=5, ge=0)
@@ -116,6 +118,7 @@ class Settings(BaseModel):
 # 支持按账号覆盖的配置项（模式、时刻与 interval 仍由全局调度控制）
 ACCOUNT_OVERRIDE_FIELDS = (
     "like_cd",
+    "like_count",
     "danmaku_cd",
     "danmaku_count",
     "danmaku_total",

@@ -207,9 +207,6 @@ class AccountState:
             if s.tasks.get(jump_type) and not s.tasks[jump_type].done
         )
 
-
-# 每个开播房间每天只上报一次，单次 click_time=300，与 test_like.py 一致
-LIKE_TOTAL = 1
 # 点赞结束到刷新任务状态的间隔，服务端记入点赞有延迟，刚发完立刻拉会误判为未完成
 LIKE_REFRESH_DELAY = 5
 # 观看顺序里每个房间固定观看的分钟数：15 分钟结算 1 次，150 分钟正好做满每日 10 次上限
@@ -535,7 +532,7 @@ class AccountWorker:
             self._touch()
 
     def start_like(self, room_ids: set[int] | None = None, *, manual: bool = False) -> None:
-        # 点赞任务：开播中的待做房间每天上报一次；like_cd=-1 表示关闭
+        # 点赞任务：开播中的待做房间每天按 like_count 次上报；like_cd=-1 表示关闭
         # 开播状态只约束自动调度，手动执行用户点名即上报
         if self.settings.like_cd == -1:
             return
@@ -565,7 +562,9 @@ class AccountWorker:
     async def _like_rooms(self, rooms: list[RoomState], *, manual: bool) -> None:
         # 房间之间间隔 like_cd 串行发送，同一秒并发多条点赞会被服务端静默丢弃
         # 执行与复检解耦：发出即记为已上报并另行延后复检，这里只统计已执行数
-        logger.info(f"{self.account_tag} 点赞任务开始：{len(rooms)} 个房间各 {LIKE_TOTAL} 次")
+        logger.info(
+            f"{self.account_tag} 点赞任务开始：{len(rooms)} 个房间各 {self.settings.like_count} 次"
+        )
         executed = 0
         for index, room in enumerate(rooms):
             if index:
@@ -581,7 +580,7 @@ class AccountWorker:
         progress = room.tasks.get("like")
         if (not manual and room.live_status != 1) or progress is None or progress.done:
             return False
-        for attempt in range(LIKE_TOTAL):
+        for attempt in range(self.settings.like_count):
             if attempt:
                 await asyncio.sleep(self.settings.like_cd)
             # 点赞请求失败只报错不重试，同样记为已上报，避免下一轮对同一房间反复点赞
