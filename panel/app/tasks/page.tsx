@@ -662,27 +662,6 @@ export default function TasksPage() {
     },
   ];
 
-  const tabs = [
-    {
-      key: ALL_ACCOUNTS,
-      label: (
-        <Flex align="center" gap={8}>
-          全部账号
-          <Badge count={counts.pending} />
-        </Flex>
-      ),
-    },
-    ...medals.map((item) => ({
-      key: item.account,
-      label: (
-        <Flex align="center" gap={8}>
-          {item.account}
-          <Badge count={pendingByAccount[item.account] ?? 0} />
-        </Flex>
-      ),
-    })),
-  ];
-
   const countLabel = (label: string, count: number) => (
     <>
       {label}
@@ -691,6 +670,17 @@ export default function TasksPage() {
       </Typography.Text>
     </>
   );
+
+  // 标签页的待做数以次要文字跟在账号名后且为 0 时不显示，红色角标在切换账号时过于醒目
+  const pendingLabel = (label: string, pending: number) => (pending > 0 ? countLabel(label, pending) : label);
+
+  const tabs = [
+    { key: ALL_ACCOUNTS, label: pendingLabel("全部账号", counts.pending) },
+    ...medals.map((item) => ({
+      key: item.account,
+      label: pendingLabel(item.account, pendingByAccount[item.account] ?? 0),
+    })),
+  ];
 
   const triggerItems: MenuProps["items"] = [
     { key: "danmaku", icon: <Icon name="msg" />, label: "仅弹幕" },
