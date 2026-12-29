@@ -3,6 +3,7 @@
 
 import { api } from "@/lib/api";
 import type { Account, AccountMedals, Settings, TaskMode } from "@/lib/types";
+import { CARD_STYLES, CardTitle } from "../card";
 import {
   App,
   Button,
@@ -110,11 +111,6 @@ const LIST_EDIT_META: Record<PickerField, { title: string; unit: string; search:
   watch_order_rooms: { title: "编辑观看房间", unit: "个房间", search: "搜索主播昵称或房间号后添加", empty: "尚未选择，搜索后添加房间" },
   whitelist: { title: "编辑白名单", unit: "个主播", search: "搜索主播昵称或 UID 后添加", empty: "尚未选择，搜索后添加主播" },
   blacklist: { title: "编辑黑名单", unit: "个主播", search: "搜索主播昵称或 UID 后添加", empty: "尚未选择，搜索后添加主播" },
-};
-
-const CARD_STYLES = {
-  header: { padding: "8px 20px", minHeight: 44 },
-  body: { padding: "4px 20px" },
 };
 
 const FIELD_LABELS: Record<string, string> = {
@@ -244,16 +240,6 @@ function SettingRow({
       <Flex align="center" justify="flex-end" gap={8} wrap style={{ flex: 1, minWidth: 0 }}>
         {children}
       </Flex>
-    </Flex>
-  );
-}
-
-// 卡片标题统一带图标
-function CardTitle({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <Flex align="center" gap={8}>
-      <span style={{ color: "var(--ant-color-text-tertiary)", display: "inline-flex" }}>{icon}</span>
-      {children}
     </Flex>
   );
 }

@@ -1,3 +1,4 @@
+// panel/app/tasks/page.tsx
 "use client";
 
 import { api } from "@/lib/api";
@@ -33,9 +34,11 @@ import {
   Typography,
   theme,
 } from "antd";
+import { CarryOutOutlined } from "@ant-design/icons";
 import type { ColumnsType } from "antd/es/table";
 import type { MenuProps } from "antd";
 import { useCallback, useEffect, useMemo, useState, type Key, type ReactNode } from "react";
+import { CARD_STYLES, CardTitle } from "../card";
 
 const ALL_ACCOUNTS = "all";
 
@@ -743,7 +746,10 @@ export default function TasksPage() {
 
       {error && <Alert type="error" showIcon message={`连接后端失败：${error}`} />}
 
-      <Card styles={{ body: { padding: 24 } }}>
+      <Card
+        title={<CardTitle icon={<CarryOutOutlined />}>任务面板</CardTitle>}
+        styles={{ header: CARD_STYLES.header, body: { padding: "16px 20px 20px" } }}
+      >
         <Tabs
           activeKey={activeAccount}
           onChange={(key) => {

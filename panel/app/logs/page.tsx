@@ -1,8 +1,11 @@
+// panel/app/logs/page.tsx
 "use client";
 
 import { api } from "@/lib/api";
 import { LogItem } from "@/lib/types";
 import { Button, Card, Empty, Flex, Input, Select, Tag, theme } from "antd";
+import { FileTextOutlined } from "@ant-design/icons";
+import { CARD_STYLES, CardTitle } from "../card";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 const LEVEL_COLOR: Record<string, string> = {
@@ -46,8 +49,7 @@ export default function LogsPage() {
 
   return (
     <Card
-      size="small"
-      title="运行日志"
+      title={<CardTitle icon={<FileTextOutlined />}>运行日志</CardTitle>}
       extra={
         <Flex gap={8} align="center" wrap="wrap">
           <Input
@@ -75,7 +77,7 @@ export default function LogsPage() {
           </Button>
         </Flex>
       }
-      styles={{ body: { padding: "8px 20px 12px" } }}
+      styles={{ header: CARD_STYLES.header, body: { padding: "8px 20px 12px" } }}
     >
       {filtered.length === 0 ? (
         <Empty description={loaded ? "暂无日志" : "加载中"} />
