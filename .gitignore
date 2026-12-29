@@ -11,7 +11,8 @@ dist/
 settings.json
 store.json
 state.json
-logs/
+# 只忽略根目录的运行日志，不忽略 panel/app/logs 等源码目录
+/logs/
 
 # 前端
 node_modules/
