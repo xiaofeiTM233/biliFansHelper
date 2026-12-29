@@ -26,7 +26,17 @@ import {
   Tooltip,
   Typography,
 } from "antd";
-import { ArrowDownOutlined, ArrowUpOutlined, CloseOutlined } from "@ant-design/icons";
+import {
+  ArrowDownOutlined,
+  ArrowUpOutlined,
+  CloseOutlined,
+  ControlOutlined,
+  LikeOutlined,
+  MessageOutlined,
+  PlayCircleOutlined,
+  PlusOutlined,
+  TeamOutlined,
+} from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnsType } from "antd/es/table";
@@ -75,11 +85,12 @@ const TASK_MODE_OPTIONS: { value: TaskMode; label: string }[] = [
 ];
 // 观看没有定时模式，按顺序定时观看由观看顺序的开始时间单独控制
 const WATCH_MODE_OPTIONS = TASK_MODE_OPTIONS.filter((option) => option.value !== "scheduled");
-const TASK_MODE_FIELDS: { task: TaskKey; label: string }[] = [
-  { task: "danmaku", label: "弹幕" },
-  { task: "like", label: "点赞" },
-  { task: "watch", label: "观看" },
-];
+// 触发方式说明随模式联动
+const MODE_DESC: Record<TaskMode, string> = {
+  manual: "仅任务面板手动执行",
+  auto: "每轮轮询自动执行",
+  scheduled: "每天按时刻自动执行",
+};
 
 // 与后端 ACCOUNT_OVERRIDE_FIELDS 保持一致，模式、时刻与 interval 只走全局
 const OVERRIDE_NUMBERS: OverrideField[] = [
@@ -95,6 +106,18 @@ const OVERRIDE_LISTS: { name: ListField; label: string }[] = [
   { name: "whitelist", label: "白名单（主播 uid，逗号分隔）" },
   { name: "blacklist", label: "黑名单（主播 uid，逗号分隔）" },
 ];
+
+// 三个名单字段共用编辑弹窗的标题、单位与提示
+const LIST_EDIT_META: Record<PickerField, { title: string; unit: string; search: string; empty: string }> = {
+  watch_order_rooms: { title: "编辑观看房间", unit: "个房间", search: "搜索主播昵称或房间号后添加", empty: "尚未选择，搜索后添加房间" },
+  whitelist: { title: "编辑白名单", unit: "个主播", search: "搜索主播昵称或 UID 后添加", empty: "尚未选择，搜索后添加主播" },
+  blacklist: { title: "编辑黑名单", unit: "个主播", search: "搜索主播昵称或 UID 后添加", empty: "尚未选择，搜索后添加主播" },
+};
+
+const CARD_STYLES = {
+  header: { padding: "8px 20px", minHeight: 44 },
+  body: { padding: "4px 20px" },
+};
 
 const FIELD_LABELS: Record<string, string> = {
   like_rounds: "点赞轮数",
@@ -201,51 +224,62 @@ function splitOverrideIds(text: string): number[] | null {
   return [...new Set(tokens.map(Number))];
 }
 
-// 数字项左侧为名称与说明，右侧为控件
+// 设置行：左标签与短说明（完整口径收进提示），右控件，分隔线收尾
 function SettingRow({
   label,
   desc,
+  tip,
   children,
 }: {
   label: React.ReactNode;
   desc?: React.ReactNode;
+  tip?: string;
   children: React.ReactNode;
 }) {
+  const descNode = desc ? (
+    <div style={{ fontSize: 12, lineHeight: "16px", color: "var(--ant-color-text-tertiary)" }}>{desc}</div>
+  ) : null;
   return (
-    <Flex align="flex-start" justify="space-between" gap={24} wrap style={{ padding: "14px 0" }}>
-      <Flex vertical gap={4} style={{ minWidth: 200, flex: 1 }}>
-        <Typography.Text strong>{label}</Typography.Text>
-        {desc ? (
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            {desc}
-          </Typography.Text>
-        ) : null}
-      </Flex>
-      <Flex align="center" gap={8} wrap style={{ flexShrink: 0 }}>
+    <Flex align="center" justify="space-between" gap={12} className="setting-row" style={{ padding: "7px 0" }}>
+      <div style={{ flex: "0 0 110px", minWidth: 0 }}>
+        <div style={{ fontSize: 14, lineHeight: "22px" }}>{label}</div>
+        {tip ? <Tooltip title={tip}>{descNode}</Tooltip> : descNode}
+      </div>
+      <Flex align="center" justify="flex-end" gap={8} wrap style={{ flex: 1, minWidth: 0 }}>
         {children}
       </Flex>
     </Flex>
   );
 }
 
-// 定时模式下在下方展开时刻输入
-// 定时模式用时间选择器逐个添加时刻，已添加的以可关闭标签展示，表单里存 HH:MM 字符串数组
-function ModeCard({ task, label, onChange }: { task: TaskKey; label: string; onChange: () => void }) {
+// 卡片标题统一带图标
+function CardTitle({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <Flex align="center" gap={8}>
+      <span style={{ color: "var(--ant-color-text-tertiary)", display: "inline-flex" }}>{icon}</span>
+      {children}
+    </Flex>
+  );
+}
+
+// 触发方式与执行时刻两行，定时模式下展开时刻标签编辑
+function TaskTriggerRows({ task, onChange }: { task: TaskKey; onChange: () => void }) {
   const form = Form.useFormInstance();
-  const mode = Form.useWatch(`${task}_mode`) as TaskMode | undefined;
+  const mode = (Form.useWatch(`${task}_mode`) as TaskMode | undefined) ?? "manual";
   const times = (Form.useWatch(`${task}_times`) as string[] | undefined) ?? [];
   const setTimes = (next: string[]) => {
     form.setFieldValue(`${task}_times`, [...new Set(next)].sort());
     onChange();
   };
   return (
-    <Flex vertical gap={12}>
-      <Typography.Text strong>{label}任务</Typography.Text>
-      <Form.Item name={`${task}_mode`} noStyle>
-        <Segmented options={task === "watch" ? WATCH_MODE_OPTIONS : TASK_MODE_OPTIONS} block />
-      </Form.Item>
+    <>
+      <SettingRow label="触发方式" desc={MODE_DESC[mode]}>
+        <Form.Item name={`${task}_mode`} noStyle>
+          <Segmented size="small" options={task === "watch" ? WATCH_MODE_OPTIONS : TASK_MODE_OPTIONS} />
+        </Form.Item>
+      </SettingRow>
       {mode === "scheduled" ? (
-        <>
+        <SettingRow label="执行时刻" desc="每天到点执行" tip="定时模式下，每天按这些时刻自动执行，可添加多个">
           <Form.Item
             name={`${task}_times`}
             hidden
@@ -253,7 +287,7 @@ function ModeCard({ task, label, onChange }: { task: TaskKey; label: string; onC
           >
             <Input />
           </Form.Item>
-          <Flex align="center" gap={8} wrap>
+          <Flex align="center" gap={4} wrap justify="flex-end">
             {times.map((t) => (
               <Tag key={t} closable onClose={() => setTimes(times.filter((x) => x !== t))}>
                 {t}
@@ -264,38 +298,41 @@ function ModeCard({ task, label, onChange }: { task: TaskKey; label: string; onC
               minuteStep={5}
               needConfirm={false}
               allowClear={false}
-              placeholder="添加时刻"
+              placeholder="添加"
+              size="small"
               onChange={(value: Dayjs | null) => value && setTimes([...times, value.format("HH:mm")])}
-              style={{ width: 120 }}
+              style={{ width: 92 }}
             />
           </Flex>
-        </>
+        </SettingRow>
       ) : null}
-    </Flex>
+    </>
   );
 }
 
-// 房间选择器：从已缓存的粉丝牌房间里搜索添加，已选列表可调顺序，确定时按当前顺序回写表单字段
+// 名单编辑弹窗：观看房间 / 白名单 / 黑名单共用，搜索添加、已选列表可调顺序，确定时按当前顺序回写表单字段
 function RoomPickerModal({
   open,
-  title,
+  field,
   rooms,
-  mode,
   value,
   limit,
+  watchStart,
   onCancel,
   onOk,
 }: {
   open: boolean;
-  title: string;
+  field: PickerField | null;
   rooms: PickedRoom[];
-  mode: "room" | "anchor";
   value: number[];
   // 最多可选数量，观看顺序按开始时刻到 24:00 的可排数限制，null 为不限制
   limit: number | null;
+  watchStart: string;
   onCancel: () => void;
   onOk: (ids: number[]) => void;
 }) {
+  const meta = LIST_EDIT_META[field ?? "whitelist"];
+  const mode = field === "watch_order_rooms" ? "room" : "anchor";
   const keyOf = (room: PickedRoom) => (mode === "room" ? room.room_id : room.anchor_id);
   const [picked, setPicked] = useState<number[]>([]);
   useEffect(() => {
@@ -309,74 +346,85 @@ function RoomPickerModal({
       [next[index], next[index + delta]] = [next[index + delta], next[index]];
       return next;
     });
+  const hint =
+    field === "watch_order_rooms"
+      ? "按选择顺序观看，每个房间固定 150 分钟" +
+        (watchStart
+          ? `；${watchStart} 开始${limit !== null ? `，到 24:00 最多可排 ${limit} 个` : ""}`
+          : "；未设置开始时间，观看顺序不启用")
+      : field === "whitelist"
+        ? "白名单非空时，仅处理名单内的主播"
+        : "黑名单内的主播一律跳过";
   return (
-    <Modal open={open} title={title} onCancel={onCancel} onOk={() => onOk(picked)} okText="确定" cancelText="取消" width={520}>
-      {limit !== null ? (
-        <Typography.Text type="secondary" style={{ fontSize: 12, display: "block", marginBottom: 8 }}>
-          {full
-            ? `已排满，到 24:00 最多可排 ${limit} 个房间`
-            : `到 24:00 还可添加 ${limit - picked.length} 个房间，空余位置会按亲密度自动补排`}
-        </Typography.Text>
-      ) : null}
-      <Select
-        showSearch
-        value={null}
-        disabled={full}
-        placeholder={full ? "已排满" : "搜索主播昵称或房间号后添加"}
-        optionFilterProp="label"
-        options={rooms
-          .filter((room) => !picked.includes(keyOf(room)))
-          .map((room) => ({ value: keyOf(room), label: `${room.nick || "未知"} · ${room.room_id}` }))}
-        onChange={(key: number | null) => key != null && setPicked((prev) => [...prev, key])}
-        style={{ width: "100%", marginBottom: 12 }}
-      />
-      <Flex vertical gap={6}>
-        {picked.length === 0 ? (
-          <Typography.Text type="secondary">尚未选择</Typography.Text>
-        ) : null}
-        {picked.map((key, index) => (
-          <Flex key={key} align="center" gap={4}>
-            <Typography.Text style={{ flex: 1 }}>
-              {index + 1}. {label.get(key)?.nick || "未知"}
-              <Typography.Text type="secondary" style={{ marginLeft: 8 }}>
-                {mode === "room" ? `房间 ${key}` : `UID ${key}`}
-              </Typography.Text>
-            </Typography.Text>
-            <Button size="small" type="text" icon={<ArrowUpOutlined />} disabled={index === 0} onClick={() => move(index, -1)} />
-            <Button size="small" type="text" icon={<ArrowDownOutlined />} disabled={index === picked.length - 1} onClick={() => move(index, 1)} />
-            <Button size="small" type="text" danger icon={<CloseOutlined />} onClick={() => setPicked((prev) => prev.filter((k) => k !== key))} />
-          </Flex>
-        ))}
+    <Modal open={open} title={meta.title} onCancel={onCancel} onOk={() => onOk(picked)} okText="确定" cancelText="取消" width={520}>
+      <Flex vertical gap={12} style={{ paddingTop: 8 }}>
+        <Flex justify="space-between" align="center">
+          <Typography.Text strong>已选</Typography.Text>
+          <Typography.Text type={full ? "warning" : "secondary"}>
+            {limit !== null ? `${picked.length} / ${limit}` : `${picked.length} ${meta.unit}`}
+          </Typography.Text>
+        </Flex>
+        <Select
+          showSearch
+          value={null}
+          disabled={full}
+          placeholder={full ? "已达数量上限" : meta.search}
+          optionFilterProp="label"
+          options={rooms
+            .filter((room) => !picked.includes(keyOf(room)))
+            .map((room) => ({ value: keyOf(room), label: `${room.nick || "未知"} · ${room.room_id}` }))}
+          onChange={(key: number | null) => key != null && setPicked((prev) => [...prev, key])}
+          style={{ width: "100%" }}
+        />
+        <div style={{ maxHeight: 280, overflowY: "auto", border: "1px solid var(--ant-color-split)", borderRadius: 8 }}>
+          {picked.length === 0 ? (
+            <div style={{ padding: 24, textAlign: "center", color: "var(--ant-color-text-tertiary)" }}>{meta.empty}</div>
+          ) : (
+            picked.map((key, index) => (
+              <Flex key={key} align="center" gap={4} style={{ padding: "8px 12px", borderBottom: index === picked.length - 1 ? "none" : "1px solid var(--ant-color-split)" }}>
+                <Typography.Text type="secondary" style={{ width: 24 }}>{index + 1}</Typography.Text>
+                <Typography.Text style={{ flex: 1 }}>
+                  {label.get(key)?.nick || "未知"}
+                  <Typography.Text type="secondary" style={{ marginLeft: 8 }}>
+                    {mode === "room" ? `房间 ${key}` : `UID ${key}`}
+                  </Typography.Text>
+                </Typography.Text>
+                <Button size="small" type="text" icon={<ArrowUpOutlined />} disabled={index === 0} onClick={() => move(index, -1)} />
+                <Button size="small" type="text" icon={<ArrowDownOutlined />} disabled={index === picked.length - 1} onClick={() => move(index, 1)} />
+                <Button size="small" type="text" danger icon={<CloseOutlined />} onClick={() => setPicked((prev) => prev.filter((k) => k !== key))} />
+              </Flex>
+            ))
+          )}
+        </div>
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>{hint}</Typography.Text>
       </Flex>
     </Modal>
   );
 }
 
-// 以按钮形式展示已选数量，点击打开选择器；字段本身用隐藏输入注册进表单
-function RoomPickField({
+// 名单行统一为「摘要 + 编辑」，点开共用编辑弹窗；字段本身用隐藏输入注册进表单
+function ListSummaryField({
   field,
-  text,
-  limit,
-  onPick,
+  unit,
+  empty,
+  onEdit,
 }: {
   field: PickerField;
-  text: string;
-  // 可排总数，仅观看顺序在有开始时间且开启补位时传入
-  limit?: number | null;
-  onPick: (field: PickerField) => void;
+  unit: string;
+  empty: string;
+  onEdit: (field: PickerField) => void;
 }) {
   const value = Form.useWatch(field) as number[] | undefined;
   const count = value?.length ?? 0;
-  const label =
-    count > 0
-      ? `已选 ${count}${limit != null ? ` / 可排 ${limit}` : ""} 个${text}，点击编辑`
-      : limit != null
-        ? `可排 ${limit} 个${text}，点击选择`
-        : `选择${text}`;
   return (
     <>
       <Form.Item name={field} hidden />
-      <Button onClick={() => onPick(field)}>{label}</Button>
+      <Flex align="center" gap={8}>
+        <Typography.Text type="secondary" style={{ whiteSpace: "nowrap" }}>
+          {count > 0 ? `${count} ${unit}` : empty}
+        </Typography.Text>
+        <Button size="small" onClick={() => onEdit(field)}>编辑</Button>
+      </Flex>
     </>
   );
 }
@@ -435,7 +483,7 @@ function DanmakuContentModal({
 function NumField({ name, min, unit }: { name: keyof Settings; min: number; unit?: string }) {
   return (
     <Form.Item name={name} noStyle rules={[{ required: true, message: "请填写数值" }]}>
-      <InputNumber min={min} addonAfter={unit} style={{ width: 160 }} />
+      <InputNumber min={min} addonAfter={unit} style={{ width: 120 }} />
     </Form.Item>
   );
 }
@@ -550,6 +598,7 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [draft, setDraft] = useState<FormValues | null>(null);
   const [likeCdBeforeOff, setLikeCdBeforeOff] = useState<number>(2);
+  const [customInterval, setCustomInterval] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [rooms, setRooms] = useState<PickedRoom[]>([]);
@@ -644,6 +693,7 @@ export default function SettingsPage() {
     form.setFieldsValue(values);
     setDraft(values);
     setSaveError(false);
+    setCustomInterval(false);
     message.info("已放弃未保存的修改");
   };
 
@@ -983,10 +1033,13 @@ export default function SettingsPage() {
 
   return (
     <Flex vertical gap={16}>
-      <Flex justify="space-between" align="center" gap={12} wrap>
-        <Typography.Title level={4} style={{ margin: 0 }}>
-          设置
-        </Typography.Title>
+      <Flex justify="space-between" align="flex-start" gap={12} wrap>
+        <div>
+          <Typography.Title level={4} style={{ margin: 0 }}>
+            设置
+          </Typography.Title>
+          <Typography.Text type="secondary">管理任务触发、执行参数与账号，保存后于下一轮任务生效</Typography.Text>
+        </div>
         <Flex align="center" gap={8} wrap>
           {saving ? (
             <Typography.Text type="secondary">保存中…</Typography.Text>
@@ -995,30 +1048,21 @@ export default function SettingsPage() {
           ) : dirtyKeys.length > 0 ? (
             <Tag color="warning">{dirtyKeys.length} 项未保存</Tag>
           ) : saved ? (
-            <Typography.Text type="secondary">已保存</Typography.Text>
+            <Tag color="success">已保存</Tag>
           ) : null}
           <Button disabled={dirtyKeys.length === 0} onClick={discard}>
-            放弃
+            放弃更改
           </Button>
           <Button type="primary" loading={saving} disabled={dirtyKeys.length === 0} onClick={() => save(false)}>
-            保存
+            保存更改
           </Button>
         </Flex>
       </Flex>
 
       <Form form={form} layout="vertical" onValuesChange={syncDraft} onBlur={autosave}>
-        <Flex vertical gap={16}>
-      <Card title="任务触发" extra={<Typography.Text type="secondary">弹幕仅未开播房间；点赞仅开播房间；观看按顺序单线程进行</Typography.Text>} styles={{ body: { paddingTop: 0 } }}>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16 }}>
-            {TASK_MODE_FIELDS.map((field) => (
-              <ModeCard key={field.task} {...field} onChange={autosave} />
-            ))}
-          </div>
-
-      </Card>
-
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 16 }}>
-        <Card title="弹幕" styles={{ body: { paddingTop: 0 } }}>
+      <div className="settings-grid">
+        <Card title={<CardTitle icon={<MessageOutlined />}>弹幕任务</CardTitle>} extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>仅未开播房间</Typography.Text>} styles={CARD_STYLES}>
+          <TaskTriggerRows task="danmaku" onChange={autosave} />
                 <SettingRow label="发送间隔" desc="同一房间两条之间">
                   <NumField name="danmaku_cd" min={0} unit="秒" />
                 </SettingRow>
@@ -1031,17 +1075,19 @@ export default function SettingsPage() {
                       </Form.Item>
                     </Space>
                   }
-                  desc="每轮每房间发送数，0 为关闭"
+                  desc="每轮每房间发送"
+                  tip="每轮每个房间发送的条数，0 为关闭"
                 >
                   <NumField name="danmaku_count" min={0} unit="条" />
                 </SettingRow>
                 <SettingRow
                   label="每日上限"
-                  desc="与面板上限取小，0 为关闭"
+                  desc="与面板上限取小"
+                  tip="每个房间每天发送上限，与任务面板上限取小，0 为关闭"
                 >
                   <NumField name="danmaku_total" min={0} unit="条" />
                 </SettingRow>
-                <SettingRow label="弹幕内容" desc="文字与粉丝团表情随机取用">
+                <SettingRow label="弹幕内容" desc="文字与表情随机" tip="从文字弹幕与粉丝团表情中随机取用一条">
                   <Form.Item
                     name="danmaku_pool"
                     hidden
@@ -1069,20 +1115,22 @@ export default function SettingsPage() {
                       const range = toRange(getFieldValue("danmaku_emote_range"));
                       const summary = [
                         pool.length ? `文字 ${pool.length} 条` : "",
-                        range.length ? `表情 第${range[0]}~${range[1]}个` : "",
+                        range.length ? `表情 ${range[0]}–${range[1]}` : "",
                       ].filter(Boolean).join(" · ");
                       return (
-                        <Button onClick={() => setPoolOpen(true)}>
-                          {summary ? `${summary}，点击编辑` : "编辑弹幕内容"}
-                        </Button>
+                        <Flex align="center" gap={8}>
+                          <Typography.Text type="secondary" style={{ whiteSpace: "nowrap" }}>{summary || "未设置"}</Typography.Text>
+                          <Button size="small" onClick={() => setPoolOpen(true)}>编辑</Button>
+                        </Flex>
                       );
                     }}
                   </Form.Item>
                 </SettingRow>
         </Card>
 
-        <Card title="点赞与观看" styles={{ body: { paddingTop: 0 } }}>
-                <SettingRow label="启用点赞" desc="关闭后不点赞">
+        <Card title={<CardTitle icon={<LikeOutlined />}>点赞任务</CardTitle>} extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>仅开播房间</Typography.Text>} styles={CARD_STYLES}>
+          <TaskTriggerRows task="like" onChange={autosave} />
+                <SettingRow label="启用点赞" desc="关闭后跳过点赞">
                   <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.like_cd !== cur.like_cd}>
                     {({ getFieldValue }) => (
                       <Flex align="center" gap={8}>
@@ -1104,52 +1152,48 @@ export default function SettingsPage() {
                     )}
                   </Form.Item>
                 </SettingRow>
-                <SettingRow label="点赞轮数" desc="每天每房间上报的轮数">
+                <SettingRow label="点赞轮数" desc="每轮 300 次点赞" tip="每个房间每天上报的轮数，每轮固定 300 次点赞">
                   <NumField name="like_rounds" min={1} unit="轮" />
                 </SettingRow>
                 <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.like_cd !== cur.like_cd}>
                   {({ getFieldValue }) => (
                     <SettingRow label="点赞间隔" desc={getFieldValue("like_cd") === -1 ? "启用点赞后可编辑" : "同一房间两轮之间"}>
                       <Form.Item name="like_cd" noStyle rules={[{ required: true, message: "请填写数值" }]}>
-                        <InputNumber min={-1} addonAfter="秒" style={{ width: 160 }} disabled={getFieldValue("like_cd") === -1} />
+                        <InputNumber min={-1} addonAfter="秒" style={{ width: 120 }} disabled={getFieldValue("like_cd") === -1} />
                       </Form.Item>
                     </SettingRow>
                   )}
                 </Form.Item>
-                <SettingRow label="观看心跳间隔" desc="每包心跳的间隔">
-                  <NumField name="watchinglive_cd" min={0} unit="秒" />
-                </SettingRow>
         </Card>
-      </div>
 
-      <Card title="观看顺序" styles={{ body: { paddingTop: 0 } }}>
-            <SettingRow label="开始时间" desc="每天到此开始，每个房间 150 分钟">
-              <Form.Item
-                name="watch_order_start"
-                noStyle
-                getValueProps={(value: string | undefined) => ({ value: value ? dayjs(value, "HH:mm") : null })}
-                normalize={(value: Dayjs | null) => (value ? value.format("HH:mm") : "")}
-              >
-                <TimePicker format="HH:mm" minuteStep={5} needConfirm={false} allowClear placeholder="留空不启用" style={{ width: 160 }} />
-              </Form.Item>
-            </SettingRow>
-            <SettingRow label="观看房间" desc="按顺序观看，按开始时间算可排总数">
-              <RoomPickField
-                field="watch_order_rooms"
-                text="房间"
-                limit={watchOrderLimit}
-                onPick={setPicker}
-              />
-            </SettingRow>
-            <SettingRow label="自动补位" desc="空余位置按亲密度从高到低补满">
-              <Form.Item name="watch_order_autofill" valuePropName="checked" noStyle>
-                <Switch />
-              </Form.Item>
-            </SettingRow>
-      </Card>
+        <Card title={<CardTitle icon={<PlayCircleOutlined />}>观看任务</CardTitle>} extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>单线程顺序观看</Typography.Text>} styles={CARD_STYLES}>
+          <TaskTriggerRows task="watch" onChange={autosave} />
+          <SettingRow label="心跳间隔" desc="观看时上报心跳">
+            <NumField name="watchinglive_cd" min={0} unit="秒" />
+          </SettingRow>
+          <SettingRow label="开始时间" desc="留空不启用顺序" tip="每天从该时刻开始按顺序观看，留空则不启用观看顺序">
+            <Form.Item
+              name="watch_order_start"
+              noStyle
+              getValueProps={(value: string | undefined) => ({ value: value ? dayjs(value, "HH:mm") : null })}
+              normalize={(value: Dayjs | null) => (value ? value.format("HH:mm") : "")}
+            >
+              <TimePicker format="HH:mm" minuteStep={5} needConfirm={false} allowClear placeholder="留空不启用" style={{ width: 120 }} />
+            </Form.Item>
+          </SettingRow>
+          <SettingRow label="自动补位" desc="按亲密度补满空位">
+            <Form.Item name="watch_order_autofill" valuePropName="checked" noStyle>
+              <Switch />
+            </Form.Item>
+          </SettingRow>
+          <SettingRow label="观看房间" desc="每房间 150 分钟" tip="按列表顺序观看，可排数量受开始时间限制">
+            <ListSummaryField field="watch_order_rooms" unit="个房间" empty="未设置" onEdit={setPicker} />
+          </SettingRow>
+        </Card>
 
-      <Card title="过滤与轮询" styles={{ body: { paddingTop: 0 } }}>
-            <SettingRow label="今日亲密度阈值" desc="0 为不限制">
+        <div className="settings-grid-bottom">
+        <Card title={<CardTitle icon={<ControlOutlined />}>全局策略</CardTitle>} extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>对所有账号生效</Typography.Text>} styles={CARD_STYLES}>
+            <SettingRow label="亲密度阈值" desc="达标跳过，0 不限" tip="今日亲密度达到该值的牌子跳过任务，0 为不限制">
               <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.min_intimacy_threshold !== cur.min_intimacy_threshold}>
                 {({ getFieldValue }) => (
                   <Flex align="center" gap={12}>
@@ -1161,14 +1205,14 @@ export default function SettingsPage() {
                         form.setFieldValue("min_intimacy_threshold", value ?? 0);
                         syncDraft();
                       }}
-                      style={{ width: 160, margin: "0" }}
+                      style={{ width: 100, margin: "0" }}
                     />
                     <NumField name="min_intimacy_threshold" min={0} unit="点" />
                   </Flex>
                 )}
               </Form.Item>
             </SettingRow>
-            <SettingRow label="储满操作" desc="储值已满时仍执行的任务">
+            <SettingRow label="储满仍执行" desc="储满后仍执行的任务" tip="今日免费亲密度储满后，仍执行开启的任务类型">
               <Space size={12}>
                 <Form.Item name="storage_full_danmaku" valuePropName="checked" noStyle>
                   <Switch checkedChildren="弹幕" unCheckedChildren="弹幕" />
@@ -1181,41 +1225,52 @@ export default function SettingsPage() {
                 </Form.Item>
               </Space>
             </SettingRow>
-            <SettingRow label="白名单" desc="非空时只做名单内">
-              <RoomPickField field="whitelist" text="主播" onPick={setPicker} />
+            <SettingRow label="白名单" desc="非空时仅处理名单内">
+              <ListSummaryField field="whitelist" unit="个主播" empty="未设置，处理全部" onEdit={setPicker} />
             </SettingRow>
-            <SettingRow label="黑名单" desc="名单内主播一律跳过">
-              <RoomPickField field="blacklist" text="主播" onPick={setPicker} />
+            <SettingRow label="黑名单" desc="名单内一律跳过">
+              <ListSummaryField field="blacklist" unit="个主播" empty="未设置" onEdit={setPicker} />
             </SettingRow>
-            <SettingRow label="轮询间隔" desc="最小 10 秒">
+            <SettingRow label="轮询间隔" desc="主循环检查间隔" tip="主循环检查自动与定时任务的间隔，最小 10 秒">
               <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.interval !== cur.interval}>
-                {({ getFieldValue }) => (
-                  <Flex align="center" gap={12}>
-                    <Segmented
-                      size="small"
-                      options={[
-                        { label: "60s", value: 60 },
-                        { label: "120s", value: 120 },
-                        { label: "300s", value: 300 },
-                      ]}
-                      value={getFieldValue("interval")}
-                      onChange={(value) => {
-                        form.setFieldValue("interval", value);
-                        syncDraft();
-                      }}
-                    />
-                    <NumField name="interval" min={10} unit="秒" />
-                  </Flex>
-                )}
+                {({ getFieldValue }) => {
+                  const value = Number(getFieldValue("interval"));
+                  const isPreset = [60, 120, 300].includes(value);
+                  const showCustom = customInterval || !isPreset;
+                  return (
+                    <Flex align="center" gap={8} wrap justify="flex-end">
+                      <Segmented
+                        size="small"
+                        value={showCustom ? "custom" : value}
+                        options={[
+                          { value: 60, label: "60 秒" },
+                          { value: 120, label: "120 秒" },
+                          { value: 300, label: "300 秒" },
+                          { value: "custom", label: "自定义" },
+                        ]}
+                        onChange={(next) => {
+                          if (next === "custom") {
+                            setCustomInterval(true);
+                          } else {
+                            setCustomInterval(false);
+                            form.setFieldValue("interval", Number(next));
+                            syncDraft();
+                          }
+                        }}
+                      />
+                      {showCustom ? <NumField name="interval" min={10} unit="秒" /> : null}
+                    </Flex>
+                  );
+                }}
               </Form.Item>
             </SettingRow>
       </Card>
-        </Flex>
-      </Form>
-
-      <Card title="账号管理" styles={{ body: { paddingTop: 0 } }}>
-        <Form form={draftForm} component={false}>
-          <Flex vertical gap={12}>
+        <Card
+          title={<CardTitle icon={<TeamOutlined />}>账号管理</CardTitle>}
+          extra={<Button size="small" icon={<PlusOutlined />} disabled={submitting} onClick={addDraft}>添加账号</Button>}
+          styles={{ header: { padding: "8px 20px", minHeight: 44 }, body: { padding: 0 } }}
+        >
+          <Form form={draftForm} component={false}>
             <Table<AccountRow>
               rowKey={rowKey}
               size="small"
@@ -1225,22 +1280,22 @@ export default function SettingsPage() {
               pagination={false}
               locale={{ emptyText: "暂无账号" }}
             />
-            <Button type="dashed" block disabled={submitting} onClick={addDraft}>
-              + 添加一行数据
-            </Button>
-            {drafts.length > 0 ? (
-              <Flex gap={8}>
-                <Button disabled={submitting} onClick={resetDrafts}>
-                  重置
-                </Button>
-                <Button type="primary" loading={submitting} onClick={submitDrafts}>
-                  提交
-                </Button>
-              </Flex>
-            ) : null}
-          </Flex>
-        </Form>
-      </Card>
+          </Form>
+          {drafts.length > 0 ? (
+            <Flex gap={8} style={{ padding: "12px 20px", borderTop: "1px solid var(--ant-color-split)" }}>
+              <Button size="small" disabled={submitting} onClick={resetDrafts}>
+                重置
+              </Button>
+              <Button size="small" type="primary" loading={submitting} onClick={submitDrafts}>
+                提交
+              </Button>
+            </Flex>
+          ) : null}
+          <div className="table-note">每个账号独立执行任务。触发方式、执行时刻与轮询间隔始终走全局，其余参数可通过「配置」按账号覆盖。</div>
+        </Card>
+        </div>
+      </div>
+      </Form>
 
       <Drawer
         title={overrideTarget ? `单独配置：${overrideTarget.name}` : "单独配置"}
@@ -1281,16 +1336,10 @@ export default function SettingsPage() {
 
       <RoomPickerModal
         open={picker !== null}
-        title={
-          picker === "watch_order_rooms"
-            ? "选择观看房间"
-            : picker === "whitelist"
-              ? "选择白名单主播"
-              : "选择黑名单主播"
-        }
+        field={picker}
         rooms={rooms}
-        mode={picker === "watch_order_rooms" ? "room" : "anchor"}
         limit={picker === "watch_order_rooms" ? watchOrderLimit : null}
+        watchStart={(form.getFieldValue("watch_order_start") as string | undefined) ?? ""}
         value={picker ? ((form.getFieldValue(picker) as number[] | undefined) ?? []) : []}
         onCancel={() => setPicker(null)}
         onOk={applyPicker}
