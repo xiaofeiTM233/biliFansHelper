@@ -1,9 +1,10 @@
+// panel/app/shell.tsx
 "use client";
 
 import { ConfigProvider, Layout, Menu, Tag, Typography, theme } from "antd";
 import type { MenuProps } from "antd";
 import { usePathname, useRouter } from "next/navigation";
-import { useMemo, useState, type ReactNode, type SVGProps } from "react";
+import { useState, type ReactNode, type SVGProps } from "react";
 
 // antd 会向图标注入 item-icon 类名，必须透传到 svg，菜单项才会按规则留出图标与文字的间距
 function MenuIcon({ children, ...props }: SVGProps<SVGSVGElement> & { children: ReactNode }) {
@@ -81,6 +82,17 @@ const PAGE_TITLES: Record<string, string> = {
   "/logs": "日志",
 };
 
+// 菜单项留出外边距并使用小圆角，选中态沿用 antd 深色菜单的默认主色实心底与白色文字
+const SIDER_MENU_THEME = {
+  components: {
+    Menu: {
+      itemMarginInline: 8,
+      itemBorderRadius: 6,
+      iconMarginInlineEnd: 10,
+    },
+  },
+};
+
 export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -89,21 +101,6 @@ export default function AppShell({ children }: { children: ReactNode }) {
   // 页面会以 .html 地址直接打开，去掉后缀才能与预渲染时的路径一致，否则水合时标题文本对不上
   const current = pathname === "/" ? "/" : pathname.replace(/\.html$/, "").replace(/\/+$/, "");
   const borderColor = token.colorBorderSecondary;
-
-  // 菜单项留出外边距并使用小圆角，选中态沿用全局主题的浅色主色底
-  const siderTheme = useMemo(
-    () => ({
-      components: {
-        Menu: {
-          itemMarginInline: 8,
-          itemBorderRadius: 6,
-          iconMarginInlineEnd: 10,
-          itemHoverColor: token.colorPrimaryHover,
-        },
-      },
-    }),
-    [token.colorPrimaryHover]
-  );
 
   const collapseLabel = collapsed ? "展开侧栏" : "收起侧栏";
 
@@ -155,9 +152,10 @@ export default function AppShell({ children }: { children: ReactNode }) {
             </span>
           )}
         </div>
-        <ConfigProvider theme={siderTheme}>
+        <ConfigProvider theme={SIDER_MENU_THEME}>
           <Menu
             mode="inline"
+            theme="dark"
             inlineIndent={16}
             items={MENU_ITEMS}
             selectedKeys={[current]}
