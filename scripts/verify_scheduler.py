@@ -42,6 +42,8 @@ class StubApi:
         self.beats = []
         self.beats_per_room = {}
         self.watched = {}
+        # fail_beat_rooms 内的房间心跳包抛出非 101200x 业务码，模拟风控或鉴权异常
+        self.fail_beat_rooms = set()
 
     async def login_verify(self):
         self.login_calls += 1
@@ -109,6 +111,8 @@ class StubApi:
         session.entry_timestamp = 1_700_000_000
 
     async def mobile_heart_beat(self, session):
+        if session.room_id in self.fail_beat_rooms:
+            raise BiliApiError(-352, "鉴权无效")
         session.next_beat()
         self.beats.append((session.room_id, session.seq_id))
         self.watched[session.room_id] = self.watched.get(session.room_id, 0) + 1
@@ -319,11 +323,46 @@ async def main() -> None:
     )
     worker.state.rooms[100].live_status = 1
     worker.state.rooms[100].reach_free_limit = False
+    # 同一时刻只允许一个房间建立观看连接：前一个会话返回后下一个才开始，任何时刻活跃会话不超过一个
+    active_sessions = []
+    original_session = worker._watch_session
+
+    async def traced_session(room, fixed_minutes):
+        active_sessions.append(room.room_id)
+        assert len(active_sessions) == 1, f"同时出现了多个观看会话: {active_sessions}"
+        try:
+            await original_session(room, fixed_minutes)
+        finally:
+            active_sessions.pop()
+
+    worker._watch_session = traced_session
     assert worker.ensure_watch(room_ids={100, 200}, manual=True) == 2
     await worker.watch_runner
+    worker._watch_session = original_session
     order = [room for room, _ in stub.beats]
     assert order == [100, 100, 200, 200], f"应先看完一个房间再看下一个: {order}"
     assert not worker.watch_queue and worker.watch_current is None
+    worker.state.rooms[100].live_status = 0
+
+    # 心跳异常中断时保留剩余队列并暂停，下一次触发即使没有新排入也重新拉起串行任务继续观看
+    stub.watched.clear()
+    stub.beats.clear()
+    stub.fail_beat_rooms.add(100)
+    for room in worker.state.rooms.values():
+        room.panel_checked = False
+    worker.state.rooms[100].live_status = 1
+    assert worker.ensure_watch(room_ids={100, 200}, manual=True) == 2
+    await worker.watch_runner
+    assert "watchLive" in worker.state.rooms[100].failed_tasks, "异常中断应记为执行失败"
+    assert [entry.room.room_id for entry in worker.watch_queue] == [200], (
+        "异常中断后剩余房间应保留在队列"
+    )
+    assert worker.ensure_watch(room_ids={200}, manual=True) == 0
+    await worker.watch_runner
+    assert 200 in stub.watched and not worker.watch_queue, (
+        "重新拉起后应接着观看剩余房间"
+    )
+    stub.fail_beat_rooms.clear()
     worker.state.rooms[100].live_status = 0
 
     # 观看顺序：按设置顺序插到队首且固定 150 分钟，到开始时刻当天只触发一次

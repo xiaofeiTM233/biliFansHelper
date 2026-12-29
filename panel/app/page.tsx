@@ -176,7 +176,23 @@ function AccountOverviewCard({
         <SummaryItem label="今日完成" value={`${summary.doneTasks} / ${summary.totalTasks}`} />
         <SummaryItem label="直播中" value={summary.live} />
         <SummaryItem label="待做房间" value={status?.pending ?? 0} accent />
-        <SummaryItem label="正在挂机" value={status?.watching ?? 0} />
+        <SummaryItem
+          label="正在观看"
+          value={
+            status?.watching ? (
+              <>
+                {status.watching_room || status.watching}
+                {status.watch_queue > 0 && (
+                  <Typography.Text type="secondary" style={{ fontSize: 13 }}>
+                    {" "}排队 {status.watch_queue}
+                  </Typography.Text>
+                )}
+              </>
+            ) : (
+              0
+            )
+          }
+        />
       </div>
       <div className="task-grid">
         {TASK_TYPES.map((type) => (
@@ -282,6 +298,14 @@ export default function DashboardPage() {
   const completionPct = summary.totalTasks
     ? Math.round((summary.doneTasks / summary.totalTasks) * 100)
     : 0;
+  // 挂机副标题：各账号正在观看的房间与排队数，用于核对同一时刻只有一个观看会话
+  const watchingSub = useMemo(() => {
+    const active = status.filter((item) => item.watching > 0);
+    const queued = status.reduce((sum, item) => sum + (item.watch_queue ?? 0), 0);
+    const rooms = active.map((item) => item.watching_room || "未知房间").join("、");
+    if (!active.length) return queued ? `暂无会话 · 排队 ${queued} 个房间` : "暂无观看会话";
+    return `${rooms}${queued ? ` · 排队 ${queued} 个房间` : ""}`;
+  }, [status]);
   const nextTime = settings ? nextDanmakuTime(settings.danmaku_times, now) : null;
   const dateText = now
     ? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
@@ -354,7 +378,7 @@ export default function DashboardPage() {
           value={summary.live}
           sub={`未播 ${Math.max(summary.roomCount - summary.live, 0)} 个房间`}
         />
-        <StatCard title="正在挂机" value={watchingTotal} sub="观看心跳维持中" />
+        <StatCard title="正在挂机" value={watchingTotal} sub={watchingSub} />
         <StatCard
           title="今日任务完成"
           value={

@@ -677,7 +677,14 @@ class AccountWorker:
             ):
                 continue
             added += self._enqueue_watch(room, fixed_minutes, front)
+        # 本次没有新排入但队列里仍有等待项时，也要确保串行执行任务在跑
+        self._ensure_watch_runner()
         return added
+
+    def _ensure_watch_runner(self) -> None:
+        # 队列非空而执行任务已结束时重新拉起：会话异常中断后队列保留，下一轮调度或手动触发时由此恢复
+        if self.watch_queue and (self.watch_runner is None or self.watch_runner.done()):
+            self.watch_runner = asyncio.create_task(self._watch_runner())
 
     def _enqueue_watch(self, room: RoomState, fixed_minutes: int | None = None, front: bool = False) -> int:
         # 队列里已有或正在观看的房间不重复排入；有排队项时确保串行执行任务在跑
@@ -694,8 +701,14 @@ class AccountWorker:
         else:
             self.watch_queue.append(entry)
         self.watch_queued.add(room.room_id)
-        if self.watch_runner is None or self.watch_runner.done():
-            self.watch_runner = asyncio.create_task(self._watch_runner())
+        if self.watch_current is not None:
+            # 正在观看其他房间时只排队不建连，日志给出排位以便核对同一时刻只有一个会话
+            logger.info(
+                f"{self.account_tag}{self._room_tag(room)} 排队等待观看，"
+                f"当前正在观看 {self._room_tag(self.watch_current)}，"
+                f"前面还有 {len(self.watch_queue) - 1} 个房间"
+            )
+        self._ensure_watch_runner()
         return 1
 
     def _watch_order_capacity(self) -> int:
@@ -776,6 +789,14 @@ class AccountWorker:
             self.watch_tasks[entry.room.room_id] = asyncio.current_task()
             try:
                 await self._watch_session(entry.room, entry.fixed_minutes)
+            except (BiliApiError, TimeoutError, aiohttp.ClientError) as e:
+                # 心跳遇风控码或网络异常时服务端状态不明，不立刻对下一个房间建连，保留队列等下一轮调度或手动触发再拉起
+                self._mark_failed(entry.room, "watchLive")
+                logger.error(
+                    f"{self.account_tag}{self._room_tag(entry.room)} 观看会话异常中断: {e}，"
+                    f"剩余 {len(self.watch_queue)} 个房间保留在队列中"
+                )
+                return
             finally:
                 self.watch_current = None
                 self.watch_tasks.pop(entry.room.room_id, None)
@@ -787,6 +808,7 @@ class AccountWorker:
         self.watch_queue.clear()
         self.watch_queued.clear()
         self.watch_tasks.clear()
+        self.watch_current = None
         for task in self.like_tasks.values():
             task.cancel()
         self.like_tasks.clear()
@@ -830,13 +852,15 @@ class AccountWorker:
             return
         logger.info(
             f"{self.account_tag}{self._room_tag(room)} 观看会话建立 "
-            f"interval={session.heartbeat_interval}"
+            f"interval={session.heartbeat_interval}，队列中还有 {len(self.watch_queue)} 个房间"
         )
+        reason = ""
         while True:
             await asyncio.sleep(self.settings.watchinglive_cd)
             state = self.state.rooms.get(room.room_id)
             # 固定时长的观看不因下播中断，未开播房间单独观看同样计入时长
             if fixed_minutes is None and (state is None or state.live_status != 1):
+                reason = "房间已下播"
                 break
             # 每轮心跳后复检面板进度，完成即退出；固定时长模式每 5 包复检一次，减少请求
             beats += 1
@@ -844,12 +868,14 @@ class AccountWorker:
                 await self._fetch_task_panel(state or room)
             progress = (state or room).tasks.get("watchLive")
             if progress is not None and progress.done:
+                reason = "面板确认观看完成"
                 break
             try:
                 await self.api.mobile_heart_beat(session)
                 self._clear_failed(room, "watchLive")
             except HeartbeatSignUnavailable:
                 self._mark_failed(room, "watchLive")
+                reason = "心跳签名规则不可用"
                 break
             except BiliApiError as e:
                 if e.code in (1012001, 1012002, 1012003):
@@ -858,13 +884,21 @@ class AccountWorker:
                         f"{self.account_tag}{self._room_tag(room)} 心跳终止: {e}"
                     )
                     self._mark_failed(room, "watchLive")
+                    reason = "服务端终止会话"
                     break
                 raise
             if fixed_minutes is not None and asyncio.get_running_loop().time() - started >= fixed_minutes * 60:
-                logger.info(
-                    f"{self.account_tag}{self._room_tag(room)} 观看时长已满 {fixed_minutes} 分钟，切换下一个房间"
-                )
+                reason = f"固定时长 {fixed_minutes} 分钟已满"
                 break
+        # 结束日志写明原因与去向，与建立日志成对出现，核对串行队列时不必再靠时间戳推测
+        nxt = (
+            f"，接下来观看 {self._room_tag(self.watch_queue[0].room)}"
+            if self.watch_queue
+            else "，队列已空"
+        )
+        logger.info(
+            f"{self.account_tag}{self._room_tag(room)} 观看会话结束：{reason}，心跳 {beats} 轮{nxt}"
+        )
 
 
 class Scheduler:

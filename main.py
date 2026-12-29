@@ -183,6 +183,13 @@ async def get_status() -> list[dict]:
             "watching": sum(
                 1 for task in worker.watch_tasks.values() if not task.done()
             ),
+            # 正在观看的房间与排队数，用于核对同一时刻只保持一个观看会话
+            "watching_room": (
+                worker.watch_current.nick or str(worker.watch_current.room_id)
+                if worker.watch_current
+                else ""
+            ),
+            "watch_queue": len(worker.watch_queue),
         }
         for worker in scheduler.workers
         if worker.enabled

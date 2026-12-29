@@ -39,6 +39,10 @@ export type AccountStatus = {
   rooms: number;
   live: number;
   watching: number;
+  // 正在观看的房间昵称，未观看时为空
+  watching_room: string;
+  // 串行队列里等待观看的房间数
+  watch_queue: number;
   pending: number;
   pending_danmaku: number;
   pending_like: number;
