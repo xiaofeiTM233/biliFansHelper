@@ -49,6 +49,15 @@ class MedalState(BaseModel):
     reach_free_limit: bool = False
 
 
+class DailyStats(BaseModel):
+    # 当日由本工具执行完成的次数，跨天清零，同日随缓存落盘以便重启后沿用
+    day: str = ""
+    danmaku_sent: int = 0
+    danmaku_done: int = 0
+    like_done: int = 0
+    watch_done: int = 0
+
+
 def _describe_progress(progress: TaskProgress | None) -> str:
     # 任务进度文案：已完成直接标注，否则给出面板上的 已完成/上限
     if progress is None:
@@ -108,9 +117,13 @@ class AccountState:
         self.rooms: dict[int, RoomState] = {}
         # 牌子状态按房间号单独保存，跨天重置状态表时保留并随缓存落盘
         self.medals: dict[int, MedalState] = {}
+        self.stats = DailyStats()
 
     def reset_if_new_day(self) -> None:
         today = date.today().isoformat()
+        # 执行次数按天计数，不依赖状态表是否还有房间
+        if self.stats.day != today:
+            self.stats = DailyStats(day=today)
         if self.rooms and all(r.day != today for r in list(self.rooms.values())[:1]):
             logger.info(f"[{self.name}] 跨天重置状态表")
             self.rooms.clear()
@@ -269,6 +282,11 @@ class AccountWorker:
             return False
         self.uid = int(entry.get("uid") or 0)
         self.state.name = entry.get("name") or self.state.name
+        # 同日缓存带上当日执行次数，字段缺失或损坏时从零计数
+        try:
+            self.state.stats = DailyStats(**(entry.get("stats") or {}))
+        except (ValidationError, TypeError):
+            pass
         for item in entry.get("rooms") or []:
             try:
                 room = RoomState(**item)
@@ -527,7 +545,11 @@ class AccountWorker:
                 )
             # 发送后本地累加进度，下一轮弹幕时刻按剩余条数补发，避免重复发送
             progress.got = min(progress.limit, progress.got + sent)
+            self.state.stats.danmaku_sent += sent
             if progress.got >= progress.limit:
+                # 本轮有发送且由此达到上限时记一次弹幕完成，上限为 0 或之前已完成的房间不计
+                if sent and not progress.done:
+                    self.state.stats.danmaku_done += 1
                 progress.done = True
             self._touch()
 
@@ -594,6 +616,7 @@ class AccountWorker:
                 return False
         # 发出即记为已上报，当天不再重复，结果由独立任务延后复检
         room.like_reported = True
+        self.state.stats.like_done += 1
         self._touch()
         logger.info(f"{self.account_tag}{self._room_tag(room)} 点赞已执行")
         self._schedule_status_refresh(room, report="like")
@@ -869,6 +892,8 @@ class AccountWorker:
             progress = (state or room).tasks.get("watchLive")
             if progress is not None and progress.done:
                 reason = "面板确认观看完成"
+                self.state.stats.watch_done += 1
+                self._touch()
                 break
             try:
                 await self.api.mobile_heart_beat(session)
@@ -958,6 +983,7 @@ class Scheduler:
                 self._cache_key(worker.access_key): {
                     "uid": worker.uid,
                     "name": worker.state.name,
+                    "stats": worker.state.stats.model_dump(),
                     "rooms": [
                         room.model_dump() for room in worker.state.rooms.values()
                     ],

@@ -47,6 +47,11 @@ export type AccountStatus = {
   pending_danmaku: number;
   pending_like: number;
   pending_watch: number;
+  // 当日由本工具执行完成的次数，弹幕附带发送条数
+  danmaku_done: number;
+  danmaku_sent: number;
+  like_done: number;
+  watch_done: number;
 };
 
 export type TaskMode = "manual" | "auto" | "scheduled";

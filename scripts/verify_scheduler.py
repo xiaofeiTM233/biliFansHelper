@@ -148,6 +148,9 @@ async def main() -> None:
     rooms_sent = {room for room, _ in stub.danmaku_sent}
     assert rooms_sent == {100}, f"弹幕应只发未开播房间，实际 {rooms_sent}"
     assert len(stub.danmaku_sent) == 2
+    assert (
+        worker.state.stats.danmaku_sent == 2 and worker.state.stats.danmaku_done == 0
+    ), "弹幕次数应按实际发送累加，未达上限不记完成"
 
     # 跨天重置后 refresh 走全量回填；面板改为执行前按需拉取，建表时不应预拉
     worker.state.reset_if_new_day()
@@ -307,9 +310,11 @@ async def main() -> None:
     await worker.run_danmaku(room_ids={100})
     assert {room for room, _ in stub.danmaku_sent} == {100}, "储满的牌子默认仍应发弹幕"
     worker.settings.storage_full_like = True
+    liked_before = worker.state.stats.like_done
     worker.start_like(room_ids={100}, manual=True)
     await worker.like_tasks[100]
     assert (100, 42) in stub.likes, "开启后储满的牌子应点赞"
+    assert worker.state.stats.like_done == liked_before + 1, "点赞上报成功应记一次完成"
     # 等本次点赞登记的状态刷新跑完，避免它重拉面板覆盖下一个用例手动设置的进度
     await worker.status_tasks[100]
     stub.full_rooms.clear()
@@ -336,11 +341,15 @@ async def main() -> None:
             active_sessions.pop()
 
     worker._watch_session = traced_session
+    watched_before = worker.state.stats.watch_done
     assert worker.ensure_watch(room_ids={100, 200}, manual=True) == 2
     await worker.watch_runner
     worker._watch_session = original_session
     order = [room for room, _ in stub.beats]
     assert order == [100, 100, 200, 200], f"应先看完一个房间再看下一个: {order}"
+    assert worker.state.stats.watch_done == watched_before + 2, (
+        "两个房间面板确认完成应各记一次"
+    )
     assert not worker.watch_queue and worker.watch_current is None
     worker.state.rooms[100].live_status = 0
 
@@ -510,11 +519,15 @@ async def main() -> None:
         {
             "uid": 42,
             "name": "验收号",
+            "stats": {"danmaku_sent": 3, "danmaku_done": 1, "watch_done": 4},
             "rooms": [
                 {"room_id": 200, "anchor_id": 2002, "live_status": 2, "light_source": 1}
             ],
         }
     )
+    assert (
+        cached.state.stats.danmaku_sent == 3 and cached.state.stats.watch_done == 4
+    ), "同日缓存应恢复当日执行次数"
     assert cached.state.rooms[200].live_status == 0, "缓存恢复不应沿用开播状态"
     assert cached.state.medals[200].light_source == 1, "同日恢复应同步牌子状态"
     logins, following = stub.login_calls, stub.following_calls
@@ -544,6 +557,9 @@ async def main() -> None:
             assert not scheduler._dirty and state_cache.STATE_PATH.exists()
             saved = json.loads(state_cache.STATE_PATH.read_text(encoding="utf-8"))
             assert "验收号" in [item["name"] for item in saved["accounts"].values()]
+            assert all("stats" in item for item in saved["accounts"].values()), (
+                "执行次数应随缓存落盘"
+            )
             assert saved["medals"], "牌子状态应随缓存落盘"
             assert all(
                 "is_lighted" in medal

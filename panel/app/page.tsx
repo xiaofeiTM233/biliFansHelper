@@ -112,11 +112,13 @@ function TaskProgressBlock({
   done,
   total,
   pending,
+  extra,
 }: {
   label: string;
   done: number;
   total: number;
   pending: number;
+  extra?: React.ReactNode;
 }) {
   const percent = total ? Math.round((done / total) * 1000) / 10 : 0;
   return (
@@ -131,6 +133,11 @@ function TaskProgressBlock({
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
         待 {pending} 个房间
       </Typography.Text>
+      {extra && (
+        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+          {extra}
+        </Typography.Text>
+      )}
     </div>
   );
 }
@@ -154,6 +161,12 @@ function AccountOverviewCard({
     sendDanmu: status?.pending_danmaku ?? 0,
     like: status?.pending_like ?? 0,
     watchLive: status?.pending_watch ?? 0,
+  };
+  // 各任务今日由本工具执行完成的次数，与上方按房间计的完成数并列展示
+  const executedByType: Record<string, string> = {
+    sendDanmu: `今日完成 ${status?.danmaku_done ?? 0} 次 · 发送 ${status?.danmaku_sent ?? 0} 条`,
+    like: `今日完成 ${status?.like_done ?? 0} 次`,
+    watchLive: `今日完成 ${status?.watch_done ?? 0} 次`,
   };
 
   return (
@@ -202,6 +215,7 @@ function AccountOverviewCard({
             done={summary.doneByType[type]}
             total={summary.effectiveCount}
             pending={pendingByType[type]}
+            extra={executedByType[type]}
           />
         ))}
       </div>
@@ -306,6 +320,13 @@ export default function DashboardPage() {
     if (!active.length) return queued ? `暂无会话 · 排队 ${queued} 个房间` : "暂无观看会话";
     return `${rooms}${queued ? ` · 排队 ${queued} 个房间` : ""}`;
   }, [status]);
+  // 各任务今日由本工具执行完成的次数按账号求和，房间完成数沿用面板进度口径
+  const executedTotal: Record<string, number> = {
+    sendDanmu: status.reduce((sum, item) => sum + (item.danmaku_done ?? 0), 0),
+    like: status.reduce((sum, item) => sum + (item.like_done ?? 0), 0),
+    watchLive: status.reduce((sum, item) => sum + (item.watch_done ?? 0), 0),
+  };
+  const danmakuSentTotal = status.reduce((sum, item) => sum + (item.danmaku_sent ?? 0), 0);
   const nextTime = settings ? nextDanmakuTime(settings.danmaku_times, now) : null;
   const dateText = now
     ? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
@@ -379,6 +400,24 @@ export default function DashboardPage() {
           sub={`未播 ${Math.max(summary.roomCount - summary.live, 0)} 个房间`}
         />
         <StatCard title="正在挂机" value={watchingTotal} sub={watchingSub} />
+        <StatCard
+          title="弹幕完成"
+          value={executedTotal.sendDanmu}
+          suffix="次"
+          sub={`${summary.doneByType.sendDanmu} 个房间已完成 · 已发送 ${danmakuSentTotal} 条`}
+        />
+        <StatCard
+          title="点赞完成"
+          value={executedTotal.like}
+          suffix="次"
+          sub={`${summary.doneByType.like} 个房间已完成`}
+        />
+        <StatCard
+          title="观看完成"
+          value={executedTotal.watchLive}
+          suffix="次"
+          sub={`${summary.doneByType.watchLive} 个房间已完成`}
+        />
         <StatCard
           title="今日任务完成"
           value={

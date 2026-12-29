@@ -190,6 +190,11 @@ async def get_status() -> list[dict]:
                 else ""
             ),
             "watch_queue": len(worker.watch_queue),
+            # 当日由本工具执行完成的次数，弹幕附带发送条数
+            "danmaku_done": worker.state.stats.danmaku_done,
+            "danmaku_sent": worker.state.stats.danmaku_sent,
+            "like_done": worker.state.stats.like_done,
+            "watch_done": worker.state.stats.watch_done,
         }
         for worker in scheduler.workers
         if worker.enabled
