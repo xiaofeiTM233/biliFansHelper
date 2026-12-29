@@ -300,7 +300,7 @@ async def main() -> None:
 
     # 储满的牌子默认只发弹幕：点赞与观看按设置开关，执行前拉面板才发现储满的同样跳过
     full = worker.state.rooms[100]
-    worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2, danmaku_total=8)
+    worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2)
     stub.full_rooms.add(100)
     stub.liked_rooms.discard(100)
     full.panel_checked, full.like_reported = False, False
@@ -440,19 +440,29 @@ async def main() -> None:
     await worker.watch_runner
     worker.settings = settings
 
-    # 每日弹幕上限与面板上限取小，已发条数以面板进度为准，达到上限后不再发送，上限为 0 视为关闭
-    worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2, danmaku_total=8)
+    # 每日上限固定 10 条并与面板上限取小，已发条数以面板进度为准，达到上限后不再发送
+    worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2)
     progress = worker.state.rooms[100].tasks["sendDanmu"]
-    progress.done, progress.got, progress.limit = False, 6, 10
+    progress.done, progress.got, progress.limit = False, 8, 10
     stub.danmaku_sent.clear()
     await worker.run_danmaku(room_ids={100})
-    assert len(stub.danmaku_sent) == 2 and progress.got == 8, "已发 6 条且上限 8 时应只补 2 条"
+    assert len(stub.danmaku_sent) == 2 and progress.got == 10, (
+        "已发 8 条且每日上限 10 时应只补 2 条"
+    )
     stub.danmaku_sent.clear()
     await worker.run_danmaku(room_ids={100})
     assert stub.danmaku_sent == [], "达到每日上限后不应再发"
-    worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2, danmaku_total=0)
+    # 面板上限低于固定上限时以面板为准
+    progress.done, progress.got, progress.limit = False, 4, 5
+    stub.danmaku_sent.clear()
+    await worker.run_danmaku(room_ids={100})
+    assert len(stub.danmaku_sent) == 1 and progress.got == 5, "面板上限 5 时应只补 1 条"
+    # 单轮条数为 0 视为关闭
+    worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=0)
+    progress.done, progress.got = False, 0
+    stub.danmaku_sent.clear()
     await worker.run_danmaku(room_ids={100}, manual=True)
-    assert stub.danmaku_sent == [], "每日上限为 0 应视为关闭"
+    assert stub.danmaku_sent == [], "单轮条数为 0 应视为关闭"
     worker.settings = settings
 
     # 粉丝团表情按区间取该房间表情包序号：区间内可用表情与文字池一起随机，无权限与区间外的表情不进池
@@ -466,16 +476,16 @@ async def main() -> None:
         like_cd=0,
         danmaku_cd=0,
         danmaku_count=20,
-        danmaku_total=20,
         danmaku_pool=[],
         danmaku_emote_range=[2, 3],
     )
+    # 面板上限高于固定每日上限 10 条时仍只发 10 条
     progress.done, progress.got, progress.limit = False, 0, 20
     stub.danmaku_sent.clear()
     stub.emote_calls = 0
     await worker.run_danmaku(room_ids={100}, manual=True)
     sent = [content for _, content in stub.danmaku_sent]
-    assert len(sent) == 20 and {c.msg for c in sent} == {"room_100_2", "room_100_3"}, (
+    assert len(sent) == 10 and {c.msg for c in sent} == {"room_100_2", "room_100_3"}, (
         sent
     )
     assert all(c.emote for c in sent), "粉丝团表情应按大表情协议发送"

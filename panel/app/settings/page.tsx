@@ -98,7 +98,6 @@ const OVERRIDE_NUMBERS: OverrideField[] = [
   { name: "like_rounds", label: "点赞轮数", min: 1, unit: "轮", help: "每个房间每天上报的轮数" },
   { name: "danmaku_cd", label: "弹幕发送间隔", min: 0, unit: "秒" },
   { name: "danmaku_count", label: "单轮弹幕条数", min: 0, unit: "条", help: "0 表示关闭" },
-  { name: "danmaku_total", label: "每日弹幕上限", min: 0, unit: "条", help: "每个房间每天最多发送的弹幕条数，不超过任务面板上限" },
   { name: "min_intimacy_threshold", label: "今日亲密度阈值", min: 0, unit: "点", help: "0 表示不限制" },
 ];
 const OVERRIDE_LISTS: { name: ListField; label: string }[] = [
@@ -129,7 +128,6 @@ const FIELD_LABELS: Record<string, string> = {
   like_cd: "点赞间隔",
   danmaku_cd: "弹幕间隔",
   danmaku_count: "单轮弹幕",
-  danmaku_total: "弹幕上限",
   danmaku_pool: "弹幕内容",
   danmaku_emote_range: "粉丝团表情",
   min_intimacy_threshold: "亲密度阈值",
@@ -1077,13 +1075,6 @@ export default function SettingsPage() {
                   tip="每轮每个房间发送的条数，0 为关闭"
                 >
                   <NumField name="danmaku_count" min={0} unit="条" />
-                </SettingRow>
-                <SettingRow
-                  label="每日上限"
-                  desc="与面板上限取小"
-                  tip="每个房间每天发送上限，与任务面板上限取小，0 为关闭"
-                >
-                  <NumField name="danmaku_total" min={0} unit="条" />
                 </SettingRow>
                 <SettingRow label="弹幕内容" desc="文字与表情随机" tip="从文字弹幕与粉丝团表情中随机取用一条">
                   <Form.Item

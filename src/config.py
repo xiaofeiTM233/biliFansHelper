@@ -33,10 +33,9 @@ class Settings(BaseModel):
     like_cd: int = Field(default=2, ge=-1)
     # 每个房间每天点赞上报的轮数，每轮上报一次 click_time=300
     like_rounds: int = Field(default=1, ge=1, le=20)
-    # 弹幕间隔秒、单轮条数、每房间每日总条数
+    # 弹幕间隔秒与单轮条数；每房间每日上限固定 10 条，不进配置
     danmaku_cd: int = Field(default=10, ge=0)
     danmaku_count: int = Field(default=5, ge=0)
-    danmaku_total: int = Field(default=10, ge=0)
     # 弹幕文字池，发送时与粉丝团表情一起随机取，只走全局不进账号级覆盖
     danmaku_pool: list[str] = Field(default_factory=lambda: ["[花]", "[比心]"])
     # 粉丝团表情序号区间 [起, 止]，从 1 起含两端，按直播间表情包顺序取，为空表示不使用
@@ -122,7 +121,6 @@ ACCOUNT_OVERRIDE_FIELDS = (
     "like_rounds",
     "danmaku_cd",
     "danmaku_count",
-    "danmaku_total",
     "min_intimacy_threshold",
     "whitelist",
     "blacklist",

@@ -226,6 +226,8 @@ LIKE_REFRESH_DELAY = 5
 WATCH_ORDER_MINUTES = 150
 # 观看心跳固定 60 秒一包，与入口包返回的 heartbeat_interval 一致，不作为配置项
 WATCH_HEARTBEAT_CD = 60
+# 每房间每日弹幕上限固定 10 条，与任务面板上限一致，仅作防护不进配置
+DANMAKU_DAILY_LIMIT = 10
 
 
 class AccountWorker:
@@ -497,8 +499,8 @@ class AccountWorker:
     ) -> None:
         # 弹幕任务：未开播的待做房间发满单轮条数，间隔 danmaku_cd，可按指定房间执行
         # 开播状态只约束自动调度，手动执行用户点名即发送
-        # 每日上限为 0 与单轮条数为 0 同样视为关闭
-        if self.settings.danmaku_count == 0 or self.settings.danmaku_total == 0:
+        # 单轮条数为 0 视为关闭
+        if self.settings.danmaku_count == 0:
             return
         targets = [
             r
@@ -527,8 +529,8 @@ class AccountWorker:
                 )
                 continue
             sent = 0
-            # 每日发送量取用户上限与面板上限中较小者，已发条数以面板进度为准
-            remaining = min(self.settings.danmaku_total, progress.limit) - progress.got
+            # 每日发送量取固定上限与面板上限中较小者，已发条数以面板进度为准
+            remaining = min(DANMAKU_DAILY_LIMIT, progress.limit) - progress.got
             for _ in range(min(self.settings.danmaku_count, max(remaining, 0))):
                 try:
                     await self.api.send_danmaku(room.room_id, *self._pick_danmaku(pool))

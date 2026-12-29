@@ -67,7 +67,6 @@ export type Settings = {
   like_rounds: number;
   danmaku_cd: number;
   danmaku_count: number;
-  danmaku_total: number;
   danmaku_pool: string[];
   danmaku_emote_range: number[];
   min_intimacy_threshold: number;
