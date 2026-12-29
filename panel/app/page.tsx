@@ -338,7 +338,6 @@ export default function DashboardPage() {
     ["状态刷新间隔", settings ? `${settings.interval} 秒` : "--"],
     ["弹幕触发时刻", settings?.danmaku_times.join(" · ") || "--"],
     ["下一个弹幕时刻", nextTime ? `${nextTime.time}（${nextTime.hint}）` : "--"],
-    ["观看心跳间隔", settings ? `${settings.watchinglive_cd} 秒` : "--"],
     ["上次同步", syncedAt || "--"],
   ];
 

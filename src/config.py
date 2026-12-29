@@ -41,7 +41,6 @@ class Settings(BaseModel):
     danmaku_pool: list[str] = Field(default_factory=lambda: ["[花]", "[比心]"])
     # 粉丝团表情序号区间 [起, 止]，从 1 起含两端，按直播间表情包顺序取，为空表示不使用
     danmaku_emote_range: list[int] = Field(default_factory=list)
-    watchinglive_cd: int = Field(default=60, ge=0)
     # 亲密度阈值：今日亲密度达到该值的牌子跳过，0 表示全部执行
     min_intimacy_threshold: int = Field(default=0, ge=0)
     # 牌子储值已满时仍执行的任务类型，默认只发弹幕
@@ -124,7 +123,6 @@ ACCOUNT_OVERRIDE_FIELDS = (
     "danmaku_cd",
     "danmaku_count",
     "danmaku_total",
-    "watchinglive_cd",
     "min_intimacy_threshold",
     "whitelist",
     "blacklist",

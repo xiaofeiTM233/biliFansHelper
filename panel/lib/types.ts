@@ -70,7 +70,6 @@ export type Settings = {
   danmaku_total: number;
   danmaku_pool: string[];
   danmaku_emote_range: number[];
-  watchinglive_cd: number;
   min_intimacy_threshold: number;
   storage_full_danmaku: boolean;
   storage_full_like: boolean;

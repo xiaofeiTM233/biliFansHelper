@@ -224,6 +224,8 @@ class AccountState:
 LIKE_REFRESH_DELAY = 5
 # 观看顺序里每个房间固定观看的分钟数：15 分钟结算 1 次，150 分钟正好做满每日 10 次上限
 WATCH_ORDER_MINUTES = 150
+# 观看心跳固定 60 秒一包，与入口包返回的 heartbeat_interval 一致，不作为配置项
+WATCH_HEARTBEAT_CD = 60
 
 
 class AccountWorker:
@@ -879,7 +881,7 @@ class AccountWorker:
         )
         reason = ""
         while True:
-            await asyncio.sleep(self.settings.watchinglive_cd)
+            await asyncio.sleep(WATCH_HEARTBEAT_CD)
             state = self.state.rooms.get(room.room_id)
             # 固定时长的观看不因下播中断，未开播房间单独观看同样计入时长
             if fixed_minutes is None and (state is None or state.live_status != 1):

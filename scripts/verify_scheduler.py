@@ -122,6 +122,8 @@ class StubApi:
 async def main() -> None:
     # 复检延迟归零，验收时不必真等 5 秒
     scheduler_mod.LIKE_REFRESH_DELAY = 0
+    # 观看心跳间隔归零，验收时不必真等 60 秒
+    scheduler_mod.WATCH_HEARTBEAT_CD = 0
     settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2)
     stub = StubApi()
     stub.medal_pages = [
@@ -324,7 +326,7 @@ async def main() -> None:
     stub.beats_per_room = {100: 2, 200: 2}
     stub.beats.clear()
     worker.settings = Settings(
-        like_cd=0, danmaku_cd=0, danmaku_count=0, watchinglive_cd=0
+        like_cd=0, danmaku_cd=0, danmaku_count=0
     )
     worker.state.rooms[100].live_status = 1
     worker.state.rooms[100].reach_free_limit = False

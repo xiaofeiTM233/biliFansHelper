@@ -99,7 +99,6 @@ const OVERRIDE_NUMBERS: OverrideField[] = [
   { name: "danmaku_cd", label: "弹幕发送间隔", min: 0, unit: "秒" },
   { name: "danmaku_count", label: "单轮弹幕条数", min: 0, unit: "条", help: "0 表示关闭" },
   { name: "danmaku_total", label: "每日弹幕上限", min: 0, unit: "条", help: "每个房间每天最多发送的弹幕条数，不超过任务面板上限" },
-  { name: "watchinglive_cd", label: "观看心跳间隔", min: 0, unit: "秒" },
   { name: "min_intimacy_threshold", label: "今日亲密度阈值", min: 0, unit: "点", help: "0 表示不限制" },
 ];
 const OVERRIDE_LISTS: { name: ListField; label: string }[] = [
@@ -133,7 +132,6 @@ const FIELD_LABELS: Record<string, string> = {
   danmaku_total: "弹幕上限",
   danmaku_pool: "弹幕内容",
   danmaku_emote_range: "粉丝团表情",
-  watchinglive_cd: "心跳间隔",
   min_intimacy_threshold: "亲密度阈值",
   whitelist: "白名单",
   blacklist: "黑名单",
@@ -1168,9 +1166,6 @@ export default function SettingsPage() {
 
         <Card title={<CardTitle icon={<PlayCircleOutlined />}>观看任务</CardTitle>} extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>单线程顺序观看</Typography.Text>} styles={CARD_STYLES}>
           <TaskTriggerRows task="watch" onChange={autosave} />
-          <SettingRow label="心跳间隔" desc="观看时上报心跳">
-            <NumField name="watchinglive_cd" min={0} unit="秒" />
-          </SettingRow>
           <SettingRow label="开始时间" desc="留空不启用顺序" tip="每天从该时刻开始按顺序观看，留空则不启用观看顺序">
             <Form.Item
               name="watch_order_start"
