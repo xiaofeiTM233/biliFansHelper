@@ -1029,30 +1029,22 @@ export default function SettingsPage() {
 
   return (
     <Flex vertical gap={16}>
-      <Flex justify="space-between" align="flex-start" gap={12} wrap>
-        <div>
-          <Typography.Title level={4} style={{ margin: 0 }}>
-            设置
-          </Typography.Title>
-          <Typography.Text type="secondary">管理任务触发、执行参数与账号，保存后于下一轮任务生效</Typography.Text>
-        </div>
-        <Flex align="center" gap={8} wrap>
-          {saving ? (
-            <Typography.Text type="secondary">保存中…</Typography.Text>
-          ) : saveError ? (
-            <Typography.Text type="danger">保存失败</Typography.Text>
-          ) : dirtyKeys.length > 0 ? (
-            <Tag color="warning">{dirtyKeys.length} 项未保存</Tag>
-          ) : saved ? (
-            <Tag color="success">已保存</Tag>
-          ) : null}
-          <Button disabled={dirtyKeys.length === 0} onClick={discard}>
-            放弃更改
-          </Button>
-          <Button type="primary" loading={saving} disabled={dirtyKeys.length === 0} onClick={() => save(false)}>
-            保存更改
-          </Button>
-        </Flex>
+      <Flex justify="flex-end" align="center" gap={8} wrap>
+        {saving ? (
+          <Typography.Text type="secondary">保存中…</Typography.Text>
+        ) : saveError ? (
+          <Typography.Text type="danger">保存失败</Typography.Text>
+        ) : dirtyKeys.length > 0 ? (
+          <Tag color="warning">{dirtyKeys.length} 项未保存</Tag>
+        ) : saved ? (
+          <Tag color="success">已保存</Tag>
+        ) : null}
+        <Button disabled={dirtyKeys.length === 0} onClick={discard}>
+          放弃更改
+        </Button>
+        <Button type="primary" loading={saving} disabled={dirtyKeys.length === 0} onClick={() => save(false)}>
+          保存更改
+        </Button>
       </Flex>
 
       <Form form={form} layout="vertical" onValuesChange={syncDraft} onBlur={autosave}>
