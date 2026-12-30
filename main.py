@@ -5,13 +5,15 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 import aiohttp
-from fastapi import FastAPI, HTTPException
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from src.api import BiliApi, BiliApiError
+from src.auth import require_token
 from src.config import ACCOUNT_OVERRIDE_FIELDS, Settings, load_settings, save_settings
+from src.cors import OriginAccessMiddleware
 from src.log import get_recent_logs, logger, setup_logging
 from src.paths import BASE_DIR, RESOURCE_DIR
 from src.scheduler import AccountWorker, Scheduler
@@ -151,9 +153,20 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="fans-medal", lifespan=lifespan)
+# 允许来源在设置页随时可改，中间件每次请求读取运行时配置而非启动参数
+app.add_middleware(OriginAccessMiddleware)
+app.state.settings = scheduler.settings
+# 全部接口统一经过令牌校验；静态页面不在此路由组内，未鉴权时登录表单才能加载
+api_router = APIRouter(prefix="/api", dependencies=[Depends(require_token)])
 
 
-@app.get("/api/medals")
+@api_router.get("/auth/verify")
+async def verify_auth(request: Request) -> dict:
+    # 面板登录时用它校验令牌；能执行到这里说明令牌已通过或服务端未启用鉴权
+    return {"auth_enabled": bool(request.app.state.settings.access_token)}
+
+
+@api_router.get("/medals")
 async def get_medals() -> list[dict]:
     # 各账号牌子列表与任务状态
     return [
@@ -166,7 +179,7 @@ async def get_medals() -> list[dict]:
     ]
 
 
-@app.get("/api/status")
+@api_router.get("/status")
 async def get_status() -> list[dict]:
     # 各账号本轮统计
     return [
@@ -201,7 +214,7 @@ async def get_status() -> list[dict]:
     ]
 
 
-@app.post("/api/tasks/run")
+@api_router.post("/tasks/run")
 async def run_tasks(payload: TaskRunRequest | None = None) -> dict:
     # 手动触发：默认全量一轮，可按任务类型、账号、房间单独执行
     req = payload or TaskRunRequest()
@@ -211,7 +224,7 @@ async def run_tasks(payload: TaskRunRequest | None = None) -> dict:
     return {"started": True}
 
 
-@app.post("/api/rooms/refresh")
+@api_router.post("/rooms/refresh")
 async def refresh_rooms(payload: RoomRefreshRequest | None = None) -> dict:
     # 手动刷新任务状态：等待刷新完成再返回，前端随即拉取最新数据
     req = payload or RoomRefreshRequest()
@@ -219,12 +232,12 @@ async def refresh_rooms(payload: RoomRefreshRequest | None = None) -> dict:
     return {"refreshed": True}
 
 
-@app.get("/api/settings")
+@api_router.get("/settings")
 async def get_settings() -> dict:
     return scheduler.settings.model_dump()
 
 
-@app.put("/api/settings")
+@api_router.put("/settings")
 async def update_settings(patch: dict) -> dict:
     # 部分字段更新：先按合并后的完整配置校验，通过后再逐项赋值，失败时不留下半更新状态
     unknown = [key for key in patch if key not in Settings.model_fields]
@@ -242,12 +255,12 @@ async def update_settings(patch: dict) -> dict:
     return scheduler.settings.model_dump()
 
 
-@app.get("/api/accounts")
+@api_router.get("/accounts")
 async def get_accounts() -> list[dict]:
     return [account_public(account) for account in load_accounts()]
 
 
-@app.post("/api/accounts/test")
+@api_router.post("/accounts/test")
 async def test_access_key(payload: dict) -> dict:
     access_key = str(payload.get("access_key", "")).strip()
     if not access_key:
@@ -256,7 +269,7 @@ async def test_access_key(payload: dict) -> dict:
     return {"ok": True, "uid": info["uid"], "name": info["name"]}
 
 
-@app.post("/api/accounts")
+@api_router.post("/accounts")
 async def add_account(payload: dict) -> dict:
     access_key = str(payload.get("access_key", "")).strip()
     if not access_key:
@@ -298,7 +311,7 @@ async def bootstrap_in_background(worker: AccountWorker) -> None:
         logger.error(f"{worker.account_tag} 建表失败: {e}")
 
 
-@app.patch("/api/accounts/{uid}")
+@api_router.patch("/accounts/{uid}")
 async def update_account(uid: int, payload: dict) -> dict:
     accounts = load_accounts()
     account = next(
@@ -337,7 +350,7 @@ async def update_account(uid: int, payload: dict) -> dict:
     return account_public(account)
 
 
-@app.post("/api/accounts/{uid}/test")
+@api_router.post("/accounts/{uid}/test")
 async def test_account(uid: int) -> dict:
     accounts = load_accounts()
     account = next(
@@ -363,7 +376,7 @@ async def test_account(uid: int) -> dict:
     return {"ok": True, "uid": info["uid"], "name": info["name"]}
 
 
-@app.delete("/api/accounts/{uid}")
+@api_router.delete("/accounts/{uid}")
 async def remove_account(uid: int) -> dict:
     accounts = load_accounts()
     target = next((item for item in accounts if int(item.get("uid") or 0) == uid), None)
@@ -378,9 +391,12 @@ async def remove_account(uid: int) -> dict:
     return {"removed": uid}
 
 
-@app.get("/api/logs")
+@api_router.get("/logs")
 async def get_logs(n: int = 200) -> list[dict]:
     return get_recent_logs(n)
+
+
+app.include_router(api_router)
 
 
 if PANEL_DIR.exists():

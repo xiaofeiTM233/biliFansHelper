@@ -57,6 +57,30 @@ class Settings(BaseModel):
     watch_order_rooms: list[int] = Field(default_factory=list)
     # 自动补位：已选房间排完后，空余位置按亲密度从高到低补满；关闭时只看已选房间
     watch_order_autofill: bool = True
+    # 访问令牌：非空时全部 /api 接口要求 Authorization: Bearer 令牌，空表示不启用鉴权
+    access_token: str = ""
+    # 允许跨域访问接口的前端来源（协议+域名+端口），供面板与服务端分离部署；为空表示只允许同源
+    allow_origins: list[str] = Field(default_factory=list)
+
+    @field_validator("access_token")
+    @classmethod
+    def _trim_token(cls, token: str) -> str:
+        # 首尾空白多为粘贴带入，保留会导致客户端永远比对不上
+        return token.strip()
+
+    @field_validator("allow_origins")
+    @classmethod
+    def _check_origins(cls, origins: list[str]) -> list[str]:
+        # 去重并去掉尾部斜杠，使浏览器发来的 Origin 头能精确匹配；来源必须带协议否则永远匹配不上
+        cleaned: list[str] = []
+        for origin in origins:
+            origin = origin.strip().rstrip("/")
+            if origin and origin not in cleaned:
+                cleaned.append(origin)
+        for origin in cleaned:
+            if not origin.startswith(("http://", "https://")):
+                raise ValueError(f"允许来源需带协议: {origin}")
+        return cleaned
 
     @field_validator("watch_mode", mode="before")
     @classmethod
