@@ -1,5 +1,5 @@
 @echo off
-rem fans-medal - Windows single-file exe build script
+rem BiliFansHelper - Windows single-file exe build script
 cd /d %~dp0
 
 if not exist panel\package.json (
@@ -51,6 +51,6 @@ if errorlevel 1 (
     exit /b 1
 )
 
-echo [OK] Build finished: dist\fans-medal.exe
+echo [OK] Build finished: dist\BiliFansHelper.exe
 echo      First run generates settings.json / store.json / logs next to the exe.
 pause
