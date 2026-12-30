@@ -55,14 +55,15 @@ export type AccountStatus = {
 };
 
 export type TaskMode = "manual" | "auto" | "scheduled";
+// 观看没有定时模式，自动为到达开始时间按顺序观看一轮
+export type WatchMode = "manual" | "auto";
 
 export type Settings = {
   danmaku_mode: TaskMode;
   like_mode: TaskMode;
-  watch_mode: TaskMode;
+  watch_mode: WatchMode;
   danmaku_times: string[];
   like_times: string[];
-  watch_times: string[];
   like_cd: number;
   like_rounds: number;
   danmaku_cd: number;

@@ -13,6 +13,8 @@ SETTINGS_PATH = BASE_DIR / "settings.json"
 
 # manual 仅响应面板手动执行；auto 每轮按开播状态判断触发；scheduled 按各自时刻列表触发
 TaskMode = Literal["manual", "auto", "scheduled"]
+# 观看没有每轮轮询与定时：自动为到达开始时刻按顺序观看一轮，由 watch_order_start 单独控制
+WatchMode = Literal["manual", "auto"]
 _TASK_MODES = ("danmaku", "like", "watch")
 
 
@@ -22,13 +24,12 @@ class Settings(BaseModel):
     # 三类任务各自的触发模式，默认手动；模式与时刻由全局调度控制，不进账号级覆盖
     danmaku_mode: TaskMode = "manual"
     like_mode: TaskMode = "manual"
-    watch_mode: TaskMode = "manual"
+    watch_mode: WatchMode = "manual"
     # 定时模式的触发时刻（HH:MM），仅在对应模式为 scheduled 时生效
     danmaku_times: list[str] = Field(
         default_factory=lambda: ["04:00", "10:00", "18:00"]
     )
     like_times: list[str] = Field(default_factory=list)
-    watch_times: list[str] = Field(default_factory=list)
     # 点赞间隔秒，-1 表示关闭；点赞总量固定 300 次（30x10）不进配置
     like_cd: int = Field(default=2, ge=-1)
     # 每个房间每天点赞上报的轮数，每轮上报一次 click_time=300
@@ -60,10 +61,10 @@ class Settings(BaseModel):
     @field_validator("watch_mode", mode="before")
     @classmethod
     def _normalize_watch_mode(cls, mode: str) -> str:
-        # 观看只有手动与自动，按顺序定时观看由 watch_order_start 单独控制；旧配置里的 scheduled 按 auto 处理
+        # 观看只有手动与自动，按顺序观看由 watch_order_start 单独控制；旧配置里的 scheduled 按 auto 处理
         return "auto" if mode == "scheduled" else mode
 
-    @field_validator("danmaku_times", "like_times", "watch_times", "watch_order_start")
+    @field_validator("danmaku_times", "like_times", "watch_order_start")
     @classmethod
     def _check_times(cls, times: list[str] | str) -> list[str] | str:
         # 时刻只接受 HH:MM，避免调度时解析失败；观看顺序开始时刻允许为空表示不启用

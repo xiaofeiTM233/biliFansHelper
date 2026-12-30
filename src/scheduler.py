@@ -220,6 +220,7 @@ class AccountState:
             if s.tasks.get(jump_type) and not s.tasks[jump_type].done
         )
 
+
 # 点赞结束到刷新任务状态的间隔，服务端记入点赞有延迟，刚发完立刻拉会误判为未完成
 LIKE_REFRESH_DELAY = 5
 # 观看顺序里每个房间固定观看的分钟数：15 分钟结算 1 次，150 分钟正好做满每日 10 次上限
@@ -390,7 +391,9 @@ class AccountWorker:
         if not await self.ensure_panel(room):
             return False
         if not room.is_lighted:
-            logger.info(f"{self.account_tag}{self._room_tag(room)} 牌子全灰，跳过所有任务")
+            logger.info(
+                f"{self.account_tag}{self._room_tag(room)} 牌子全灰，跳过所有任务"
+            )
             return False
         if not self._storage_allows(room, task):
             logger.info(
@@ -422,7 +425,9 @@ class AccountWorker:
                 room.live_status = 1
                 count += 1
         if count:
-            logger.info(f"{self.account_tag} 关注开播列表补充 {count} 个粉丝牌房间为直播中")
+            logger.info(
+                f"{self.account_tag} 关注开播列表补充 {count} 个粉丝牌房间为直播中"
+            )
 
     async def refresh(
         self, room_ids: set[int] | None = None, *, panels: bool = False
@@ -557,7 +562,9 @@ class AccountWorker:
                 progress.done = True
             self._touch()
 
-    def start_like(self, room_ids: set[int] | None = None, *, manual: bool = False) -> None:
+    def start_like(
+        self, room_ids: set[int] | None = None, *, manual: bool = False
+    ) -> None:
         # 点赞任务：开播中的待做房间每天按 like_rounds 轮上报；like_cd=-1 表示关闭
         # 开播状态只约束自动调度，手动执行用户点名即上报
         if self.settings.like_cd == -1:
@@ -597,7 +604,9 @@ class AccountWorker:
                 await asyncio.sleep(self.settings.like_cd)
             if await self._like_room(room, manual=manual):
                 executed += 1
-        logger.info(f"{self.account_tag} 点赞任务结束：{executed}/{len(rooms)} 个房间已执行")
+        logger.info(
+            f"{self.account_tag} 点赞任务结束：{executed}/{len(rooms)} 个房间已执行"
+        )
 
     async def _like_room(self, room: RoomState, *, manual: bool = False) -> bool:
         # 执行前补拉面板，自动调度下已下播或已完成的房间直接退出；返回是否已发出点赞
@@ -684,17 +693,17 @@ class AccountWorker:
 
     def ensure_watch(
         self,
-        room_ids: set[int] | None = None,
+        room_ids: set[int],
         *,
         manual: bool = False,
         fixed_minutes: int | None = None,
         front: bool = False,
     ) -> int:
-        # 开播中的待做房间排入串行观看队列，可按指定房间执行；触发模式与开播状态只约束自动调度
-        # fixed_minutes 指定时会话到点即切换下一个房间，front 为真时插到队首优先执行；返回本次新排入数
+        # 手动指定房间时排入串行观看队列；自动调度不经过此处，由 queue_watch_order 按顺序统一排队
+        # manual 为假时只排开播中的房间，fixed_minutes 指定时会话到点即切换下一个房间，front 为真时插到队首优先执行；返回本次新排入数
         added = 0
         for room in self.state.pending_rooms(self.settings):
-            if room_ids is not None and room.room_id not in room_ids:
+            if room.room_id not in room_ids:
                 continue
             progress = room.tasks.get("watchLive")
             if (
@@ -713,7 +722,9 @@ class AccountWorker:
         if self.watch_queue and (self.watch_runner is None or self.watch_runner.done()):
             self.watch_runner = asyncio.create_task(self._watch_runner())
 
-    def _enqueue_watch(self, room: RoomState, fixed_minutes: int | None = None, front: bool = False) -> int:
+    def _enqueue_watch(
+        self, room: RoomState, fixed_minutes: int | None = None, front: bool = False
+    ) -> int:
         # 队列里已有或正在观看的房间不重复排入；有排队项时确保串行执行任务在跑
         if room.room_id in self.watch_queued:
             return 0
@@ -750,7 +761,9 @@ class AccountWorker:
         candidates = []
         for room in self.state.pending_rooms(self.settings):
             progress = room.tasks.get("watchLive")
-            if (room.panel_checked and (progress is None or progress.done)) or not self._storage_allows(room, "watch"):
+            if (
+                room.panel_checked and (progress is None or progress.done)
+            ) or not self._storage_allows(room, "watch"):
                 continue
             candidates.append(room)
         candidates.sort(key=lambda room: room.intimacy, reverse=True)
@@ -764,7 +777,9 @@ class AccountWorker:
             for room_id in self.settings.watch_order_rooms:
                 room = self.state.rooms.get(room_id)
                 if room is None:
-                    logger.warning(f"{self.account_tag} 观看顺序里的房间没有粉丝牌，跳过: {room_id}")
+                    logger.warning(
+                        f"{self.account_tag} 观看顺序里的房间没有粉丝牌，跳过: {room_id}"
+                    )
                     continue
                 progress = room.tasks.get("watchLive")
                 if room.panel_checked and (progress is None or progress.done):
@@ -793,6 +808,7 @@ class AccountWorker:
             slots.append(room)
         slots.reverse()
         if not slots:
+            logger.info(f"{self.account_tag} 观看顺序没有可排房间")
             return
         end = start + timedelta(minutes=WATCH_ORDER_MINUTES * len(slots))
         logger.info(
@@ -916,7 +932,10 @@ class AccountWorker:
                     reason = "服务端终止会话"
                     break
                 raise
-            if fixed_minutes is not None and asyncio.get_running_loop().time() - started >= fixed_minutes * 60:
+            if (
+                fixed_minutes is not None
+                and asyncio.get_running_loop().time() - started >= fixed_minutes * 60
+            ):
                 reason = f"固定时长 {fixed_minutes} 分钟已满"
                 break
         # 结束日志写明原因与去向，与建立日志成对出现，核对串行队列时不必再靠时间戳推测
@@ -1039,9 +1058,11 @@ class Scheduler:
         return False
 
     def triggered_tasks(self, now: datetime) -> set[str]:
-        # auto 每轮触发；scheduled 命中时刻触发；manual 不触发
+        # auto 每轮触发；scheduled 命中时刻触发；manual 不触发；观看的自动由观看顺序单独驱动，不进本集合
         tasks: set[str] = set()
         for task in _TASK_MODES:
+            if task == "watch":
+                continue
             mode = self.settings.task_mode(task)
             if mode == "auto" or mode == "scheduled" and self._due_scheduled(task, now):
                 tasks.add(task)
@@ -1074,12 +1095,18 @@ class Scheduler:
                     if task in ("all", "like"):
                         worker.start_like(room_ids=rooms, manual=manual)
                     if task in ("all", "watch"):
-                        worker.ensure_watch(room_ids=rooms, manual=manual)
+                        # 不带房间时按自动逻辑排当天这一轮，指定房间时直接观看所选房间
+                        if rooms is None:
+                            worker.queue_watch_order()
+                        else:
+                            worker.ensure_watch(rooms, manual=manual)
                     if task in ("all", "danmaku"):
                         await worker.run_danmaku(room_ids=rooms, manual=manual)
                 except BiliApiError as e:
                     logger.error(f"{worker.account_tag} 手动任务失败: {e}")
-            scope = f"{task}/{account or '全部账号'}/{len(rooms) if rooms else '全部房间'}"
+            scope = (
+                f"{task}/{account or '全部账号'}/{len(rooms) if rooms else '全部房间'}"
+            )
             logger.info(f"[调度] 手动任务完成：{scope}")
         finally:
             self._rounding = False
@@ -1115,14 +1142,16 @@ class Scheduler:
             await asyncio.sleep(self.settings.interval)
             now = datetime.now()
             tasks = self.triggered_tasks(now)
-            # 观看顺序独立于观看模式，到达开始时刻当天触发一次
+            # 观看自动模式到达开始时刻当天触发一次
             watch_order = self._watch_order_due(now)
             # 上一轮未结束时跳过本 tick，定时任务与观看顺序的触发标记尚未写入，下次仍会命中
             if (tasks or watch_order) and not self._rounding:
                 await self._run_round(tasks, watch_order=watch_order)
 
     def _watch_order_due(self, now: datetime) -> bool:
-        # 未配置开始时刻时不启用，房间列表为空时到点按亲密度自动选取；到达时刻且当日未触发才返回 True
+        # 观看自动模式的唯一触发：手动模式或未配置开始时刻时不启用，到达时刻且当日未触发才返回 True
+        if self.settings.watch_mode != "auto":
+            return False
         start = self.settings.watch_order_start
         if not start:
             return False
@@ -1135,7 +1164,7 @@ class Scheduler:
         return f"{today} {start}" not in self._fired["watch_order"]
 
     async def _run_round(self, tasks: set[str], *, watch_order: bool = False) -> None:
-        # 一轮：刷新（复检）→ 按本 tick 触发的任务集合路由执行，观看顺序到期时同时排队
+        # 一轮：刷新（复检）→ 按本 tick 触发的任务集合路由执行，观看自动模式到期时按顺序排当天这一轮
         self._rounding = True
         try:
             today = date.today().isoformat()
@@ -1158,8 +1187,6 @@ class Scheduler:
                         await worker.run_danmaku()
                     if "like" in tasks:
                         worker.start_like()
-                    if "watch" in tasks:
-                        worker.ensure_watch()
                 except BiliApiError as e:
                     logger.error(f"{worker.account_tag} 本轮失败: {e}")
         finally:

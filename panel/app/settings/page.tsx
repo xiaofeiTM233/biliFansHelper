@@ -43,7 +43,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ColumnsType } from "antd/es/table";
 
 type ListField = "whitelist" | "blacklist";
-type TimesField = "danmaku_times" | "like_times" | "watch_times";
+type TimesField = "danmaku_times" | "like_times";
 
 // 时刻在表单中以标签数组编辑，提交时校验格式；序号区间以两端可空的数组编辑，提交时归一
 type FormValues = Omit<Settings, TimesField | "danmaku_emote_range"> & Record<TimesField, string[]> & {
@@ -84,7 +84,7 @@ const TASK_MODE_OPTIONS: { value: TaskMode; label: string }[] = [
   { value: "auto", label: "自动" },
   { value: "scheduled", label: "定时" },
 ];
-// 观看没有定时模式，按顺序定时观看由观看顺序的开始时间单独控制
+// 观看没有定时模式，自动为到达开始时间按顺序观看一轮，没有每轮轮询
 const WATCH_MODE_OPTIONS = TASK_MODE_OPTIONS.filter((option) => option.value !== "scheduled");
 // 触发方式说明随模式联动
 const MODE_DESC: Record<TaskMode, string> = {
@@ -92,6 +92,7 @@ const MODE_DESC: Record<TaskMode, string> = {
   auto: "每轮轮询自动执行",
   scheduled: "每天按时刻自动执行",
 };
+const WATCH_AUTO_DESC = "到达开始时间按顺序观看一轮";
 
 // 与后端 ACCOUNT_OVERRIDE_FIELDS 保持一致，模式、时刻与 interval 只走全局
 const OVERRIDE_NUMBERS: OverrideField[] = [
@@ -120,7 +121,6 @@ const FIELD_LABELS: Record<string, string> = {
   watch_mode: "观看模式",
   danmaku_times: "弹幕时刻",
   like_times: "点赞时刻",
-  watch_times: "观看时刻",
   like_cd: "点赞间隔",
   danmaku_cd: "弹幕间隔",
   danmaku_count: "单轮弹幕",
@@ -162,7 +162,6 @@ function toSettings(values: FormValues): Settings {
     ...values,
     danmaku_times: [...values.danmaku_times].map(normalizeTime).filter(Boolean).sort(),
     like_times: [...values.like_times].map(normalizeTime).filter(Boolean).sort(),
-    watch_times: [...values.watch_times].map(normalizeTime).filter(Boolean).sort(),
     danmaku_pool: [...new Set((values.danmaku_pool ?? []).map((s) => s.trim()).filter(Boolean))],
     danmaku_emote_range: toRange(values.danmaku_emote_range),
     watch_order_rooms: [...new Set((values.watch_order_rooms ?? []).map(Number).filter((n) => n > 0))],
@@ -255,7 +254,7 @@ function TaskTriggerRows({ task, onChange }: { task: TaskKey; onChange: () => vo
   };
   return (
     <>
-      <SettingRow label="触发方式" desc={MODE_DESC[mode]}>
+      <SettingRow label="触发方式" desc={task === "watch" && mode === "auto" ? WATCH_AUTO_DESC : MODE_DESC[mode]}>
         <Form.Item name={`${task}_mode`} noStyle>
           <Segmented size="small" options={task === "watch" ? WATCH_MODE_OPTIONS : TASK_MODE_OPTIONS} />
         </Form.Item>
@@ -1135,7 +1134,7 @@ export default function SettingsPage() {
 
         <Card title={<CardTitle icon={<PlayCircleOutlined />}>观看任务</CardTitle>} extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>单线程顺序观看</Typography.Text>} styles={CARD_STYLES}>
           <TaskTriggerRows task="watch" onChange={autosave} />
-          <SettingRow label="开始时间" desc="留空不启用顺序" tip="每天从该时刻开始按顺序观看，留空则不启用观看顺序">
+          <SettingRow label="开始时间" desc="留空不启用顺序" tip="触发方式为自动时，每天从该时刻开始按顺序观看一轮；留空则不启用">
             <Form.Item
               name="watch_order_start"
               noStyle

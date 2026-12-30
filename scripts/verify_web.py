@@ -75,19 +75,23 @@ def main_fn() -> None:
             json={"danmaku_pool": ["[花]", "[比心]"], "danmaku_emote_range": []},
         )
 
-        # 三任务模式与定时时刻：默认手动，模式枚举与时刻格式受校验
+        # 三任务模式与定时时刻：默认手动，模式枚举与时刻格式受校验；观看没有定时时刻
         for task in ("danmaku", "like", "watch"):
             assert settings[f"{task}_mode"] == "manual", f"{task} 默认应为手动"
-            assert f"{task}_times" in settings
+            if task != "watch":
+                assert f"{task}_times" in settings
+        assert "watch_times" not in settings, "观看不应有定时时刻字段"
         updated = client.put(
             "/api/settings",
             json={
                 "like_mode": "auto",
+                "like_times": ["09:30"],
                 "watch_mode": "scheduled",
-                "watch_times": ["09:30"],
             },
         ).json()
-        assert updated["like_mode"] == "auto" and updated["watch_times"] == ["09:30"]
+        # 旧配置的 scheduled 观看按自动处理
+        assert updated["like_mode"] == "auto" and updated["like_times"] == ["09:30"]
+        assert updated["watch_mode"] == "auto", "scheduled 观看应归一为自动"
         assert (
             client.put("/api/settings", json={"like_mode": "sometimes"}).status_code
             == 422
@@ -98,7 +102,7 @@ def main_fn() -> None:
         )
         client.put(
             "/api/settings",
-            json={"like_mode": "manual", "watch_mode": "manual", "watch_times": []},
+            json={"like_mode": "manual", "like_times": [], "watch_mode": "manual"},
         )
 
         # 手动触发一轮与按任务类型/账号/房间单独执行

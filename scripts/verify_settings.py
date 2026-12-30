@@ -23,10 +23,13 @@ def main() -> None:
         "默认值": {},
         "清空文字只留表情": {"danmaku_pool": [], "danmaku_emote_range": [1, 10]},
         "清空表情只留文字": {"danmaku_pool": ["[花]"], "danmaku_emote_range": []},
-        "观看顺序": {"watch_order_start": "03:00", "watch_order_rooms": [21452505, 22637261]},
+        "观看顺序": {
+            "watch_order_start": "03:00",
+            "watch_order_rooms": [21452505, 22637261],
+        },
         "观看顺序未设置": {"watch_order_start": "", "watch_order_rooms": []},
         "点赞轮数": {"like_rounds": 3},
-        "旧配置 scheduled 观看": {"watch_mode": "scheduled", "watch_times": ["03:00"]},
+        "旧配置 scheduled 观看": {"watch_mode": "scheduled"},
     }
     failed = False
     for name, patch in cases.items():
@@ -43,6 +46,13 @@ def main() -> None:
         failed = True
     except ValidationError:
         print("OK   两项都清空被拦下")
+    # 旧配置的 scheduled 观看应归一为自动，且不再保留观看时刻字段
+    legacy = apply_patch(Settings(**base), {"watch_mode": "scheduled"})
+    if legacy.watch_mode == "auto" and not hasattr(legacy, "watch_times"):
+        print("OK   旧配置 scheduled 观看归一为自动")
+    else:
+        print(f"FAIL 旧配置 scheduled 观看归一为自动: {legacy.watch_mode}")
+        failed = True
     print("verify settings:", "FAILED" if failed else "OK")
     sys.exit(1 if failed else 0)
 

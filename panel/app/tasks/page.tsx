@@ -140,9 +140,10 @@ function canRunTask(room: Room, type: string, settings: Settings | null): boolea
   return true;
 }
 
-// 自动调度按开播状态路由：弹幕只在未开播时发，点赞与观看只在开播时做
+// 自动调度按开播状态路由：弹幕只在未开播时发，点赞只在开播时做；观看按顺序固定时长观看，不看开播状态
 function autoRouted(room: Room, type: string): boolean {
   if (type === "sendDanmu") return room.live_status !== 1;
+  if (type === "watchLive") return true;
   return room.live_status === 1;
 }
 

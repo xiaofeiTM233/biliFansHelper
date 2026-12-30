@@ -79,7 +79,8 @@ class StubApi:
                 {
                     "jump_type": "watchLive",
                     "sub_title": "每日上限 0/10",
-                    "is_done": self.watched.get(room_id, 0) >= self.beats_per_room.get(room_id, 3),
+                    "is_done": self.watched.get(room_id, 0)
+                    >= self.beats_per_room.get(room_id, 3),
                 },
             ],
         }
@@ -171,8 +172,11 @@ async def main() -> None:
     assert scheduler.triggered_tasks(now) == set(), "默认全手动不应触发任何任务"
     scheduler.settings.like_mode = "auto"
     scheduler.settings.danmaku_mode = "scheduled"
-    scheduler.settings.watch_mode = "manual"
-    assert scheduler.triggered_tasks(now) == {"like", "danmaku"}
+    scheduler.settings.watch_mode = "auto"
+    # 观看自动由观看顺序单独驱动，不进每轮任务集合
+    assert scheduler.triggered_tasks(now) == {"like", "danmaku"}, (
+        "观看自动不应按每轮轮询触发"
+    )
     await scheduler._run_round({"danmaku"})
     assert scheduler.triggered_tasks(now) == {"like"}, "定时任务当日命中后不应重复触发"
     early = datetime.combine(datetime.now().date(), dtime(3, 59))
@@ -215,7 +219,9 @@ async def main() -> None:
     # 顶部按账号触发仍走自动路由：直播中房间不发弹幕，未开播房间不点赞
     stub.danmaku_sent.clear()
     await scheduler.run_tasks_now("danmaku", account="验收号")
-    assert {room for room, _ in stub.danmaku_sent} == {100}, "账号级触发应跳过直播中房间"
+    assert {room for room, _ in stub.danmaku_sent} == {100}, (
+        "账号级触发应跳过直播中房间"
+    )
     worker.start_like(room_ids={100})
     assert 100 not in worker.like_tasks, "自动路由不应向未开播房间发起点赞"
 
@@ -231,7 +237,9 @@ async def main() -> None:
     await scheduler.run_tasks_now(
         "danmaku", account="验收号", room_ids=[200], manual=True
     )
-    assert {room for room, _ in stub.danmaku_sent} == {200}, "单行执行应向直播中房间发弹幕"
+    assert {room for room, _ in stub.danmaku_sent} == {200}, (
+        "单行执行应向直播中房间发弹幕"
+    )
     worker.start_like(room_ids={100}, manual=True)
     assert 100 in worker.like_tasks, "单行执行应向未开播房间发起点赞"
     await worker.like_tasks[100]
@@ -240,12 +248,19 @@ async def main() -> None:
     # 开播状态主来源是 panel 的 living_status，关注页列表只上调不下调
     stub.following_live = [{"uid": 3003, "is_living": True}]
     worker.state.apply_panel_medal(
-        {"room_info": {"room_id": 300, "living_status": 0}, "medal": {"target_id": 3003}}
+        {
+            "room_info": {"room_id": 300, "living_status": 0},
+            "medal": {"target_id": 3003},
+        }
     )
     await worker._refresh_live_status()
     assert worker.state.rooms[300].live_status == 1, "关注页在播应上调为直播中"
-    assert worker.state.rooms[200].live_status == 1, "关注页未命中不应下调 panel 的直播中"
-    assert worker.state.rooms[100].live_status == 0, "panel 未开播且关注页未命中应保持未开播"
+    assert worker.state.rooms[200].live_status == 1, (
+        "关注页未命中不应下调 panel 的直播中"
+    )
+    assert worker.state.rooms[100].live_status == 0, (
+        "panel 未开播且关注页未命中应保持未开播"
+    )
 
     # 点赞后不当场复检，独立任务延后拉面板；未显示完成只报错不伪造进度，当天不再重试
     stub.drop_like_rooms.add(300)
@@ -255,7 +270,9 @@ async def main() -> None:
         "点赞发出后应立即记为已上报"
     )
     await worker.status_tasks[300]
-    assert not worker.state.rooms[300].tasks["like"].done, "面板未确认时不应伪造成已完成"
+    assert not worker.state.rooms[300].tasks["like"].done, (
+        "面板未确认时不应伪造成已完成"
+    )
     assert "like" in worker.state.rooms[300].failed_tasks, (
         "面板未确认的点赞应标为今日失败"
     )
@@ -325,9 +342,7 @@ async def main() -> None:
     stub.watched.clear()
     stub.beats_per_room = {100: 2, 200: 2}
     stub.beats.clear()
-    worker.settings = Settings(
-        like_cd=0, danmaku_cd=0, danmaku_count=0
-    )
+    worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=0)
     worker.state.rooms[100].live_status = 1
     worker.state.rooms[100].reach_free_limit = False
     # 同一时刻只允许一个房间建立观看连接：前一个会话返回后下一个才开始，任何时刻活跃会话不超过一个
@@ -387,10 +402,15 @@ async def main() -> None:
     worker.queue_watch_order()
     queued = [(entry.room.room_id, entry.fixed_minutes) for entry in worker.watch_queue]
     # 已选 200、100 排在前面，00:00 开始可排 9 个，空余位置按亲密度补上 300
-    assert queued == [(200, 150), (100, 150), (300, 150)], f"观看顺序应按设置顺序固定时长并补排: {queued}"
+    assert queued == [(200, 150), (100, 150), (300, 150)], (
+        f"观看顺序应按设置顺序固定时长并补排: {queued}"
+    )
     await worker.watch_runner
     scheduler.settings.watch_order_start = "00:00"
     scheduler.settings.watch_order_rooms = [200, 100]
+    scheduler.settings.watch_mode = "manual"
+    assert not scheduler._watch_order_due(datetime.now()), "手动模式不应触发观看顺序"
+    scheduler.settings.watch_mode = "auto"
     assert scheduler._watch_order_due(datetime.now()), "到达开始时刻应触发"
     await scheduler._run_round(set(), watch_order=True)
     assert not scheduler._watch_order_due(datetime.now()), "当天只触发一次"
@@ -436,7 +456,9 @@ async def main() -> None:
         room.panel_checked = False
     worker.settings.watch_order_autofill = False
     worker.queue_watch_order()
-    assert [entry.room.room_id for entry in worker.watch_queue] == [100], "关闭补位后不应自动补排"
+    assert [entry.room.room_id for entry in worker.watch_queue] == [100], (
+        "关闭补位后不应自动补排"
+    )
     await worker.watch_runner
     worker.settings = settings
 
@@ -550,10 +572,15 @@ async def main() -> None:
 
     # 跨天缓存只剩 medals 段：状态表重建时沿用牌子状态，全灰房间建表即被剔除
     fresh = AccountWorker("验收号", "ak", None, settings)
-    assert not fresh.restore_cache(None, {"200": {"is_lighted": False, "light_source": 1}})
+    assert not fresh.restore_cache(
+        None, {"200": {"is_lighted": False, "light_source": 1}}
+    )
     assert not fresh.state.rooms and not fresh.state.medals[200].is_lighted
     fresh.state.apply_panel_medal(
-        {"room_info": {"room_id": 200, "living_status": 1}, "medal": {"target_id": 2002}}
+        {
+            "room_info": {"room_id": 200, "living_status": 1},
+            "medal": {"target_id": 2002},
+        }
     )
     assert not fresh.state.rooms[200].is_lighted, "跨天建表应沿用缓存的牌子状态"
     assert fresh.state.pending_rooms(settings) == [], "跨天后全灰房间仍应被剔除"
