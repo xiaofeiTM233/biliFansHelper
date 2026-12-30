@@ -16,6 +16,7 @@ import {
   medalLighting,
   roomStatus,
   summarize,
+  taskFinished,
 } from "@/lib/types";
 import { Button, Card, Flex, Modal, Progress, Table, Tag, Typography, theme } from "antd";
 import type { ColumnsType } from "antd/es/table";
@@ -50,7 +51,7 @@ function avatarText(name: string): string {
 function roomTaskStage(room: Room, settings: Settings | null): "done" | "part" | "none" | "skipped" {
   const status = roomStatus(room, settings);
   if (status !== "pending") return status === "done" ? "done" : "skipped";
-  const doneCount = TASK_TYPES.filter((type) => room.tasks[type]?.done).length;
+  const doneCount = TASK_TYPES.filter((type) => taskFinished(room, type)).length;
   return doneCount === 0 ? "none" : "part";
 }
 

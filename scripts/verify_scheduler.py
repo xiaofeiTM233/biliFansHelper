@@ -14,7 +14,7 @@ from src import state_cache
 from src.api import BiliApi, BiliApiError
 from src.config import Settings
 from src.log import setup_logging
-from src.scheduler import AccountWorker, RoomState, Scheduler
+from src.scheduler import AccountWorker, RoomState, Scheduler, TaskProgress
 
 setup_logging()
 
@@ -26,6 +26,12 @@ class Clock(datetime):
     @classmethod
     def now(cls, tz=None):
         return cls.fixed
+
+
+def _like_running(worker: AccountWorker, room_id: int) -> bool:
+    # 房间是否仍有未结束的点赞任务，已完成的登记不算
+    task = worker.like_tasks.get(room_id)
+    return task is not None and not task.done()
 
 
 class StubApi:
@@ -175,7 +181,7 @@ async def main() -> None:
     assert all(not r.panel_checked for r in worker.state.rooms.values()), (
         "建表不应预拉任务面板"
     )
-    assert await worker.ensure_panel(worker.state.rooms[100]) is True
+    assert await worker._fetch_task_panel(worker.state.rooms[100]) is True
     assert "sendDanmu" in worker.state.rooms[100].tasks
 
     # 模式分发：manual 不触发，auto 每轮触发，scheduled 只在轮询落入时刻的命中窗口时触发一次，未到或错过都不触发
@@ -315,14 +321,15 @@ async def main() -> None:
         "请求失败的点赞当天不应重试"
     )
 
-    # 全灰牌子跳过所有任务：筛选时已知的直接剔除，执行前拉面板才发现的同样不执行
+    # 全灰牌子跳过所有任务：牌子状态由面板刷新写回，执行只读取工具掌握的状态，不再在执行前拉面板
     gray = worker.state.rooms[100]
     stub.gray_rooms.add(100)
-    gray.panel_checked, gray.is_lighted, gray.like_reported = False, True, False
+    gray.is_lighted, gray.like_reported = True, False
+    await worker.refresh_room_status(gray)
+    assert not gray.is_lighted, "面板刷新应把全灰状态写回房间"
     stub.likes.clear()
     worker.start_like(room_ids={100}, manual=True)
-    await worker.like_tasks[100]
-    assert not stub.likes and not gray.is_lighted, "执行前发现全灰应跳过点赞"
+    assert not stub.likes and not _like_running(worker, 100), "全灰应跳过点赞"
     assert all(r.room_id != 100 for r in worker.state.pending_rooms(worker.settings)), (
         "全灰牌子不应进入待做"
     )
@@ -330,16 +337,17 @@ async def main() -> None:
     await worker.refresh_room_status(gray)
     assert gray.is_lighted, "重新点亮后应恢复"
 
-    # 储满的牌子默认只发弹幕：点赞与观看按设置开关，执行前拉面板才发现储满的同样跳过
+    # 储满的牌子默认只发弹幕：点赞与观看按设置开关；储满状态同样来自面板刷新，执行只读取工具掌握的状态
     full = worker.state.rooms[100]
     worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2)
     stub.full_rooms.add(100)
     stub.liked_rooms.discard(100)
-    full.panel_checked, full.like_reported = False, False
+    full.like_reported = False
+    await worker.refresh_room_status(full)
+    assert full.reach_free_limit, "面板刷新应写回储满状态"
     stub.likes.clear()
     worker.start_like(room_ids={100}, manual=True)
-    await worker.like_tasks[100]
-    assert not stub.likes and full.reach_free_limit, "储满的牌子默认不应点赞"
+    assert not stub.likes and not _like_running(worker, 100), "储满的牌子默认不应点赞"
     stub.danmaku_sent.clear()
     await worker.run_danmaku(room_ids={100})
     assert {room for room, _ in stub.danmaku_sent} == {100}, "储满的牌子默认仍应发弹幕"
@@ -390,7 +398,7 @@ async def main() -> None:
     stub.beats.clear()
     stub.fail_beat_rooms.add(100)
     for room in worker.state.rooms.values():
-        room.panel_checked = False
+        room.panel_checked, room.watch_done = False, False
     worker.state.rooms[100].live_status = 1
     assert worker.ensure_watch(room_ids={100, 200}, manual=True) == 2
     await worker.watch_runner
@@ -409,7 +417,7 @@ async def main() -> None:
     # 观看顺序：按设置顺序插到队首且固定 150 分钟，开始时刻的命中窗口内只触发一次
     stub.watched.clear()
     for room in worker.state.rooms.values():
-        room.panel_checked = False
+        room.panel_checked, room.watch_done = False, False
     worker.settings.watch_order_start, worker.settings.watch_order_rooms = (
         "00:00",
         [200, 100],
@@ -453,7 +461,7 @@ async def main() -> None:
     # 未设置房间时按亲密度从高到低自动选取，数量按开始时刻到 24:00 能排下的为准
     stub.watched.clear()
     for room in worker.state.rooms.values():
-        room.panel_checked = False
+        room.panel_checked, room.watch_done = False, False
     worker.state.rooms[100].intimacy = 500
     worker.state.rooms[200].intimacy = 1500
     worker.state.rooms[300].intimacy = 900
@@ -466,7 +474,7 @@ async def main() -> None:
     await worker.watch_runner
     stub.watched.clear()
     for room in worker.state.rooms.values():
-        room.panel_checked = False
+        room.panel_checked, room.watch_done = False, False
     worker.settings.watch_order_start = "12:00"
     worker.queue_watch_order()
     assert [entry.room.room_id for entry in worker.watch_queue] == [200, 300, 100], (
@@ -477,7 +485,7 @@ async def main() -> None:
     # 已选房间排在前面，空余位置按亲密度从高到低补排
     stub.watched.clear()
     for room in worker.state.rooms.values():
-        room.panel_checked = False
+        room.panel_checked, room.watch_done = False, False
     worker.settings.watch_order_rooms = [100]
     worker.queue_watch_order()
     assert [entry.room.room_id for entry in worker.watch_queue] == [100, 200, 300], (
@@ -488,7 +496,7 @@ async def main() -> None:
     # 关闭自动补位后只看已选房间
     stub.watched.clear()
     for room in worker.state.rooms.values():
-        room.panel_checked = False
+        room.panel_checked, room.watch_done = False, False
     worker.settings.watch_order_autofill = False
     worker.queue_watch_order()
     assert [entry.room.room_id for entry in worker.watch_queue] == [100], (
@@ -497,26 +505,23 @@ async def main() -> None:
     await worker.watch_runner
     worker.settings = settings
 
-    # 每日上限固定 10 条并与面板上限取小，已发条数以面板进度为准，达到上限后不再发送
+    # 每日上限固定 10 条，已发条数以工具自己的记录为准，面板进度不参与执行判断，达到上限后不再发送
     worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2)
-    progress = worker.state.rooms[100].tasks["sendDanmu"]
-    progress.done, progress.got, progress.limit = False, 8, 10
+    room = worker.state.rooms[100]
+    room.danmaku_sent = 8
+    # 面板显示已完成也不影响执行，面板只用于展示结果
+    room.tasks["sendDanmu"] = TaskProgress(done=True)
     stub.danmaku_sent.clear()
     await worker.run_danmaku(room_ids={100})
-    assert len(stub.danmaku_sent) == 2 and progress.got == 10, (
+    assert len(stub.danmaku_sent) == 2 and room.danmaku_sent == 10, (
         "已发 8 条且每日上限 10 时应只补 2 条"
     )
     stub.danmaku_sent.clear()
     await worker.run_danmaku(room_ids={100})
     assert stub.danmaku_sent == [], "达到每日上限后不应再发"
-    # 面板上限低于固定上限时以面板为准
-    progress.done, progress.got, progress.limit = False, 4, 5
-    stub.danmaku_sent.clear()
-    await worker.run_danmaku(room_ids={100})
-    assert len(stub.danmaku_sent) == 1 and progress.got == 5, "面板上限 5 时应只补 1 条"
     # 单轮条数为 0 视为关闭
     worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=0)
-    progress.done, progress.got = False, 0
+    room.danmaku_sent = 0
     stub.danmaku_sent.clear()
     await worker.run_danmaku(room_ids={100}, manual=True)
     assert stub.danmaku_sent == [], "单轮条数为 0 应视为关闭"
@@ -537,7 +542,7 @@ async def main() -> None:
         danmaku_emote_range=[2, 3],
     )
     # 面板上限高于固定每日上限 10 条时仍只发 10 条
-    progress.done, progress.got, progress.limit = False, 0, 20
+    room.danmaku_sent = 0
     stub.danmaku_sent.clear()
     stub.emote_calls = 0
     await worker.run_danmaku(room_ids={100}, manual=True)
@@ -557,7 +562,7 @@ async def main() -> None:
         danmaku_pool=["[花]"],
         danmaku_emote_range=[1, 1],
     )
-    progress.done, progress.got = False, 0
+    room.danmaku_sent = 0
     stub.fail_emote_rooms.add(100)
     stub.danmaku_sent.clear()
     await worker.run_danmaku(room_ids={100}, manual=True)
@@ -575,7 +580,7 @@ async def main() -> None:
         danmaku_pool=[],
         danmaku_emote_range=[9, 12],
     )
-    progress.done, progress.got = False, 0
+    room.danmaku_sent = 0
     stub.danmaku_sent.clear()
     await worker.run_danmaku(room_ids={100}, manual=True)
     assert stub.danmaku_sent == [], "区间内无可用表情且文字池为空时应跳过"

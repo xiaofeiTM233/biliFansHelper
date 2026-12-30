@@ -13,6 +13,7 @@ import {
   avatarColor,
   medalLighting,
   roomStatus,
+  taskFinished,
 } from "@/lib/types";
 import {
   Alert,
@@ -130,11 +131,10 @@ function Icon({ name, size = 14 }: { name: string; size?: number }) {
   );
 }
 
-// 手动执行不按开播状态路由，只剩房间范围与配置开关两类限制
+// 手动执行不按开播状态路由，只剩房间范围与配置开关两类限制；是否已做完只看工具自己的当日记录
 function canRunTask(room: Room, type: string, settings: Settings | null): boolean {
   if (roomStatus(room, settings) !== "pending") return false;
-  const progress = room.tasks[type];
-  if (!progress || progress.done) return false;
+  if (taskFinished(room, type)) return false;
   if (type === "sendDanmu") return (settings?.danmaku_count ?? 1) !== 0;
   if (type === "like") return settings?.like_cd !== -1;
   return true;

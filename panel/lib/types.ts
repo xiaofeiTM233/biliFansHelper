@@ -21,6 +21,10 @@ export type Room = {
   panel_checked: boolean;
   // 今日执行失败的任务类型，再次执行成功后清除
   failed_tasks: string[];
+  // 当日工具自己的执行记录：是否已点赞、已发弹幕条数、是否已看完，面板进度仅作展示
+  like_reported: boolean;
+  danmaku_sent: number;
+  watch_done: boolean;
 };
 
 export type AccountMedals = { account: string; rooms: Room[] };
@@ -99,6 +103,8 @@ export const TASK_LABELS: Record<string, string> = {
 export const MEDAL_MAX_LEVEL = 120;
 // 每日免费亲密度上限
 export const DAILY_FEED_MAX = 30;
+// 每房间每日弹幕上限，与后端 DANMAKU_DAILY_LIMIT 一致
+export const DANMAKU_DAILY_LIMIT = 10;
 
 export function isMaxLevel(room: Room): boolean {
   return room.medal_level >= MEDAL_MAX_LEVEL;
@@ -121,17 +127,23 @@ export function roomStatus(room: Room, settings?: Settings | null): RoomStatus {
   }
   if (settings?.whitelist?.length && !settings.whitelist.includes(room.anchor_id)) return "skipped";
   if (settings?.blacklist?.includes(room.anchor_id)) return "skipped";
-  // 未拉取过任务面板的房间先视为待做，与后端 pending_rooms 口径一致
-  if (!room.panel_checked) return "pending";
-  if (!Object.values(room.tasks).some((task) => !task.done)) return "done";
+  // 三类任务是否做完只看工具自己的当日记录，与后端口径一致
+  if (TASK_TYPES.every((type) => taskFinished(room, type))) return "done";
   return "pending";
+}
+
+// 单类任务是否已做完只看工具自己的当日记录，面板进度仅作展示
+export function taskFinished(room: Room, type: string): boolean {
+  if (type === "sendDanmu") return room.danmaku_sent >= DANMAKU_DAILY_LIMIT;
+  if (type === "like") return room.like_reported;
+  return room.watch_done;
 }
 
 export function summarize(rooms: Room[]) {
   const effective = rooms.filter((room) => !isMaxLevel(room));
   const doneByType: Record<string, number> = {};
   for (const type of TASK_TYPES) {
-    doneByType[type] = effective.filter((room) => room.tasks[type]?.done).length;
+    doneByType[type] = effective.filter((room) => taskFinished(room, type)).length;
   }
   const doneTasks = TASK_TYPES.reduce((sum, type) => sum + doneByType[type], 0);
   return {

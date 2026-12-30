@@ -87,6 +87,9 @@ class RoomState(BaseModel):
     live_status: int = 0
     # 当日已执行过点赞，无论面板是否确认都不再重复，跨天重置状态表时自动清空
     like_reported: bool = False
+    # 当日由本工具发出的弹幕条数与是否已完成观看，执行只看这两项工具自己的记录，面板进度仅作展示
+    danmaku_sent: int = 0
+    watch_done: bool = False
     tasks: dict[str, TaskProgress] = Field(default_factory=dict)
     # 任务面板是否已在当日拉取过；启动时不再逐房间预拉，执行前按需补齐
     panel_checked: bool = False
@@ -187,7 +190,7 @@ class AccountState:
         state.day = date.today().isoformat()
 
     def pending_rooms(self, settings) -> list[RoomState]:
-        # 节流过滤：满级、牌子全灰、阈值达标、名单与全完成均剔除
+        # 节流过滤：满级、牌子全灰、阈值达标与名单剔除；某类任务是否已做过由各任务按工具自己的当日记录判断
         result = []
         for state in self.rooms.values():
             if state.medal_level >= MEDAL_MAX_LEVEL:
@@ -204,21 +207,17 @@ class AccountState:
                 continue
             if state.anchor_id in settings.blacklist:
                 continue
-            # 未拉取过面板的房间先视为待做，执行前再按需补齐进度
-            if state.panel_checked and not any(
-                not p.done for p in state.tasks.values()
-            ):
-                continue
             result.append(state)
         return result
 
     def pending_count(self, jump_type: str) -> int:
-        # 单任务类型的未完成房间数，供路由统计
-        return sum(
-            1
-            for s in self.rooms.values()
-            if s.tasks.get(jump_type) and not s.tasks[jump_type].done
-        )
+        # 单任务类型的未完成房间数，供路由统计；以工具自己的当日记录为准，不依赖面板进度
+        finished = {
+            "sendDanmu": lambda s: s.danmaku_sent >= DANMAKU_DAILY_LIMIT,
+            "like": lambda s: s.like_reported,
+            "watchLive": lambda s: s.watch_done,
+        }.get(jump_type)
+        return sum(1 for s in self.rooms.values() if finished and not finished(s))
 
 
 # 点赞结束到刷新任务状态的间隔，服务端记入点赞有延迟，刚发完立刻拉会误判为未完成
@@ -360,7 +359,7 @@ class AccountWorker:
         self._touch()
 
     async def _fetch_task_panel(self, room: RoomState) -> bool:
-        # 拉取任务面板并回填进度，失败只记录不抛出，返回是否成功
+        # 拉取任务面板并回填进度，只用于展示执行结果与更新牌子状态；失败只记录不抛出，返回是否成功
         try:
             panel = await self.api.get_activated_medal_info(
                 room.room_id, room.anchor_id
@@ -374,12 +373,6 @@ class AccountWorker:
         self._touch()
         return True
 
-    async def ensure_panel(self, room: RoomState) -> bool:
-        # 启动后不逐房间预拉面板，首次执行前补拉一次；拉取失败则本轮跳过该房间
-        if room.panel_checked:
-            return True
-        return await self._fetch_task_panel(room)
-
     def _storage_allows(self, room: RoomState, task: str) -> bool:
         # 储值已满的牌子只执行设置里开启的任务类型，未储满不受影响
         allowed = {
@@ -389,10 +382,9 @@ class AccountWorker:
         }
         return not room.reach_free_limit or allowed[task]
 
-    async def _prepare_room(self, room: RoomState, task: str) -> bool:
-        # 执行前补拉面板并复核是否可执行：拉取失败、全灰或储满后未开启该任务类型的房间本轮不执行
-        if not await self.ensure_panel(room):
-            return False
+    def _prepare_room(self, room: RoomState, task: str) -> bool:
+        # 执行前只按工具掌握的牌子状态复核：全灰或储满后未开启该任务类型的房间不执行
+        # 任务面板只用于展示执行结果与更新牌子状态，不作为执行前提，也不再在执行前逐房间拉取
         if not room.is_lighted:
             logger.info(
                 f"{self.account_tag}{self._room_tag(room)} 牌子全灰，跳过所有任务"
@@ -506,7 +498,7 @@ class AccountWorker:
         self, room_ids: set[int] | None = None, *, manual: bool = False
     ) -> None:
         # 弹幕任务：未开播的待做房间发满单轮条数，间隔 danmaku_cd，可按指定房间执行
-        # 开播状态只约束自动调度，手动执行用户点名即发送
+        # 开播状态只约束自动调度，手动执行用户点名即发送；当日已发条数以工具自己的记录为准，面板进度仅作展示
         # 单轮条数为 0 视为关闭
         if self.settings.danmaku_count == 0:
             return
@@ -515,10 +507,7 @@ class AccountWorker:
             for r in self.state.pending_rooms(self.settings)
             if (room_ids is None or r.room_id in room_ids)
             and (manual or r.live_status != 1)
-            and (
-                not r.panel_checked
-                or not r.tasks.get("sendDanmu", TaskProgress(done=True)).done
-            )
+            and r.danmaku_sent < DANMAKU_DAILY_LIMIT
             and self._storage_allows(r, "danmaku")
         ]
         if not targets:
@@ -529,10 +518,7 @@ class AccountWorker:
         for room in targets:
             if self._past_new_day(day):
                 return
-            if not await self._prepare_room(room, "danmaku"):
-                continue
-            progress = room.tasks.get("sendDanmu")
-            if progress is None or progress.done:
+            if not self._prepare_room(room, "danmaku"):
                 continue
             pool = await self._danmaku_pool(room)
             if not pool:
@@ -541,9 +527,9 @@ class AccountWorker:
                 )
                 continue
             sent = 0
-            # 每日发送量取固定上限与面板上限中较小者，已发条数以面板进度为准
-            remaining = min(DANMAKU_DAILY_LIMIT, progress.limit) - progress.got
-            for _ in range(min(self.settings.danmaku_count, max(remaining, 0))):
+            # 补足到每日上限为止，已发条数取工具自己的记录，不依赖面板是否已计入
+            remaining = DANMAKU_DAILY_LIMIT - room.danmaku_sent
+            for _ in range(min(self.settings.danmaku_count, remaining)):
                 if self._past_new_day(day):
                     return
                 try:
@@ -555,21 +541,24 @@ class AccountWorker:
                     self._mark_failed(room, "sendDanmu")
                     break
                 sent += 1
+                room.danmaku_sent += 1
                 self._clear_failed(room, "sendDanmu")
                 await asyncio.sleep(self.settings.danmaku_cd)
             if sent:
                 logger.info(
                     f"{self.account_tag}{self._room_tag(room)} 弹幕已执行 本轮 {sent} 条"
                 )
-            # 发送后本地累加进度，下一轮弹幕时刻按剩余条数补发，避免重复发送
-            progress.got = min(progress.limit, progress.got + sent)
             self.state.stats.danmaku_sent += sent
-            if progress.got >= progress.limit:
-                # 本轮有发送且由此达到上限时记一次弹幕完成，上限为 0 或之前已完成的房间不计
-                if sent and not progress.done:
-                    self.state.stats.danmaku_done += 1
-                progress.done = True
+            if (
+                sent
+                and room.danmaku_sent - sent < DANMAKU_DAILY_LIMIT <= room.danmaku_sent
+            ):
+                # 本轮有发送且由此达到每日上限时记一次弹幕完成
+                self.state.stats.danmaku_done += 1
             self._touch()
+            # 发送后延后拉一次面板，只为把结果显示到面板上，不作为下一轮是否发送的依据
+            if sent:
+                self._schedule_status_refresh(room, report="sendDanmu")
 
     def start_like(
         self, room_ids: set[int] | None = None, *, manual: bool = False
@@ -584,14 +573,11 @@ class AccountWorker:
         for room in self.state.pending_rooms(self.settings):
             if room_ids is not None and room.room_id not in room_ids:
                 continue
-            progress = room.tasks.get("like")
             reason = ""
             if not manual and room.live_status != 1:
                 reason = "未开播"
             elif room.like_reported:
                 reason = "今日已上报"
-            elif room.panel_checked and (progress is None or progress.done):
-                reason = "面板已完成"
             elif not self._storage_allows(room, "like"):
                 reason = "牌子储满"
             if reason:
@@ -630,11 +616,10 @@ class AccountWorker:
         )
 
     async def _like_room(self, room: RoomState, *, manual: bool = False) -> bool:
-        # 执行前补拉面板，自动调度下已下播或已完成的房间直接退出；返回是否已发出点赞
-        if not await self._prepare_room(room, "like"):
+        # 执行前只复核牌子状态，自动调度下已下播的房间直接退出；是否已点赞以工具自己的当日记录为准；返回是否已发出点赞
+        if not self._prepare_room(room, "like"):
             return False
-        progress = room.tasks.get("like")
-        if (not manual and room.live_status != 1) or progress is None or progress.done:
+        if not manual and room.live_status != 1:
             return False
         for attempt in range(self.settings.like_rounds):
             if attempt:
@@ -726,11 +711,8 @@ class AccountWorker:
         for room in self.state.pending_rooms(self.settings):
             if room.room_id not in room_ids:
                 continue
-            progress = room.tasks.get("watchLive")
-            if (
-                (not manual and room.live_status != 1)
-                or (room.panel_checked and (progress is None or progress.done))
-                or not self._storage_allows(room, "watch")
+            if (not manual and room.live_status != 1) or not self._storage_allows(
+                room, "watch"
             ):
                 continue
             added += self._enqueue_watch(room, fixed_minutes, front)
@@ -785,10 +767,8 @@ class AccountWorker:
         # 自动补排的候选：待做房间里按亲密度从高到低排序，已观看完成或储满后未开启观看的不选
         candidates = []
         for room in self.state.pending_rooms(self.settings):
-            progress = room.tasks.get("watchLive")
-            if (
-                room.panel_checked and (progress is None or progress.done)
-            ) or not self._storage_allows(room, "watch"):
+            # 自动补位只选今天尚未看完的房间，是否看完以工具自己的记录为准
+            if room.watch_done or not self._storage_allows(room, "watch"):
                 continue
             candidates.append(room)
         candidates.sort(key=lambda room: room.intimacy, reverse=True)
@@ -806,8 +786,8 @@ class AccountWorker:
                         f"{self.account_tag} 观看顺序里的房间没有粉丝牌，跳过: {room_id}"
                     )
                     continue
-                progress = room.tasks.get("watchLive")
-                if room.panel_checked and (progress is None or progress.done):
+                # 观看顺序只排今天尚未看完的房间，是否看完以工具自己的记录为准
+                if room.watch_done:
                     continue
                 picked.append(room)
         else:
@@ -930,11 +910,8 @@ class AccountWorker:
 
     async def _watch_session(self, room: RoomState, fixed_minutes: int | None) -> None:
         # 单房间会话：入口包后每轮一包，watch_time 取真实间隔不伪造；下播、完成、风控码或固定时长到即终止
-        # 建会话前补拉面板，全灰或储满后未开启观看的房间不再建立心跳
-        if not await self._prepare_room(room, "watch"):
-            return
-        progress = room.tasks.get("watchLive")
-        if progress is None or progress.done:
+        # 建会话前只复核牌子状态，全灰或储满后未开启观看的房间不再建立心跳；是否开始不取决于面板进度
+        if not self._prepare_room(room, "watch"):
             return
         loop = asyncio.get_running_loop()
         beats = 0
@@ -979,13 +956,14 @@ class AccountWorker:
             if fixed_minutes is None and (state is None or state.live_status != 1):
                 reason = "房间已下播"
                 break
-            # 每轮心跳后复检面板进度，完成即退出；固定时长模式每 5 包复检一次，减少请求
+            # 面板只用于展示进度与发现目标已达成：显示已完成时不再继续；固定时长模式每 5 包复检一次，减少请求
             beats += 1
             if fixed_minutes is None or beats % 5 == 1:
                 await self._fetch_task_panel(state or room)
             progress = (state or room).tasks.get("watchLive")
             if progress is not None and progress.done:
                 reason = "面板确认观看完成"
+                room.watch_done = True
                 self.state.stats.watch_done += 1
                 self._touch()
                 break
@@ -1011,6 +989,10 @@ class AccountWorker:
                 and loop.time() - started >= fixed_minutes * 60
             ):
                 reason = f"固定时长 {fixed_minutes} 分钟已满"
+                # 做满固定时长即视为当日观看已执行，记录在工具自己的状态里供后续排队判断
+                room.watch_done = True
+                self.state.stats.watch_done += 1
+                self._touch()
                 break
         # 结束日志写明原因与去向，与建立日志成对出现，核对串行队列时不必再靠时间戳推测
         nxt = (
