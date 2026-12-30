@@ -37,7 +37,7 @@ def setup_logging() -> None:
         format="<green>{time:YYYY-MM-DD HH:mm:ss}</green> [<level>{level}</level>]{message}",
     )
     logger.add(
-        LOG_DIR / "fans-medal_{time:YYYY-MM-DD}.log",
+        LOG_DIR / "BiliFansHelper_{time:YYYY-MM-DD}.log",
         level="INFO",
         rotation="00:00",
         retention="30 days",

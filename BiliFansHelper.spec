@@ -3,7 +3,7 @@
 
 用法（项目根目录）：
     uv sync --group build
-    uv run pyinstaller fans-medal.spec --noconfirm
+    uv run pyinstaller BiliFansHelper.spec --noconfirm
 产物：dist/BiliFansHelper.exe（内嵌前端静态页面）
 """
 from PyInstaller.utils.hooks import collect_data_files

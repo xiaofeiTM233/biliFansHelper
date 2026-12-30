@@ -48,7 +48,7 @@ jobs:
       - name: 打包单文件 exe
         run: |
           uv sync --locked --group build
-          uv run pyinstaller fans-medal.spec --noconfirm
+          uv run pyinstaller BiliFansHelper.spec --noconfirm
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v7

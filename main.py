@@ -153,7 +153,7 @@ async def lifespan(app: FastAPI):
     await scheduler.http_session.close()
 
 
-app = FastAPI(title="fans-medal", lifespan=lifespan)
+app = FastAPI(title="BiliFansHelper", lifespan=lifespan)
 # 允许来源在设置页随时可改，中间件每次请求读取运行时配置而非启动参数
 app.add_middleware(OriginAccessMiddleware)
 app.state.settings = scheduler.settings

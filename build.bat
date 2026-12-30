@@ -45,7 +45,7 @@ if errorlevel 1 (
 )
 
 echo [INFO] Running PyInstaller (may take a few minutes)...
-uv run pyinstaller fans-medal.spec --noconfirm
+uv run pyinstaller BiliFansHelper.spec --noconfirm
 if errorlevel 1 (
     pause
     exit /b 1

@@ -1,5 +1,5 @@
 [project]
-name = "fans-medal"
+name = "BiliFansHelper"
 version = "0.1.0"
 description = "B站粉丝团任务自动化：弹幕打卡、点赞、观看挂机"
 requires-python = ">=3.11"
