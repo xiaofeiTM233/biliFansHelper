@@ -2,6 +2,7 @@
 "use client";
 
 import { api } from "@/lib/api";
+import { applyLocalToken } from "@/lib/connection";
 import type { Account, AccountMedals, Settings, TaskMode } from "@/lib/types";
 import { CARD_STYLES, CardTitle } from "../card";
 import {
@@ -33,6 +34,7 @@ import {
   CloseOutlined,
   ControlOutlined,
   LikeOutlined,
+  LockOutlined,
   MessageOutlined,
   PlayCircleOutlined,
   PlusOutlined,
@@ -636,6 +638,8 @@ export default function SettingsPage() {
         method: "PUT",
         body: JSON.stringify(toSettings(values)),
       });
+      // 服务端归一化后的令牌需同步到本地连接，否则下一次请求会因旧令牌被登出
+      applyLocalToken(result.access_token);
       const next = toFormValues(result);
       form.setFieldsValue(next);
       setSaved(result);
@@ -1228,6 +1232,47 @@ export default function SettingsPage() {
               </Form.Item>
             </SettingRow>
       </Card>
+        <Card
+          title={<CardTitle icon={<LockOutlined />}>访问控制</CardTitle>}
+          extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>对本服务端生效</Typography.Text>}
+          styles={CARD_STYLES}
+        >
+          <SettingRow
+            label="访问令牌"
+            desc="留空不启用鉴权"
+            tip="设置后所有接口都需携带该令牌，面板连接时填写一致的内容；修改后本面板自动同步，其他设备需重新填写"
+          >
+            <Form.Item name="access_token" noStyle>
+              <Input.Password style={{ width: 220 }} placeholder="未启用" autoComplete="new-password" />
+            </Form.Item>
+          </SettingRow>
+          <SettingRow
+            label="允许来源"
+            desc="面板分离部署时填写"
+            tip="面板与服务端不在同一地址时，把面板的完整来源（协议+域名+端口）填入，每项按回车添加；留空表示只允许同源访问"
+          >
+            <Form.Item
+              name="allow_origins"
+              style={{ marginInlineEnd: 0 }}
+              rules={[
+                {
+                  validator: (_, value: string[]) =>
+                    (value ?? []).every((origin) => /^https?:\/\//.test(origin))
+                      ? Promise.resolve()
+                      : Promise.reject(new Error("来源需以 http:// 或 https:// 开头")),
+                },
+              ]}
+            >
+              <Select
+                mode="tags"
+                open={false}
+                style={{ minWidth: 260 }}
+                placeholder="https://your-panel.vercel.app"
+                tokenSeparators={[",", " "]}
+              />
+            </Form.Item>
+          </SettingRow>
+        </Card>
         <Card
           title={<CardTitle icon={<TeamOutlined />}>账号管理</CardTitle>}
           extra={<Button size="small" icon={<PlusOutlined />} disabled={submitting} onClick={addDraft}>添加账号</Button>}

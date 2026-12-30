@@ -80,6 +80,10 @@ export type Settings = {
   watch_order_start: string;
   watch_order_rooms: number[];
   watch_order_autofill: boolean;
+  // 非空时全部接口需携带 Bearer 令牌，空表示服务端未启用鉴权
+  access_token: string;
+  // 允许跨域访问接口的前端来源，面板与服务端分离部署时需要
+  allow_origins: string[];
 };
 
 export type LogItem = { time: string; level: string; message: string };

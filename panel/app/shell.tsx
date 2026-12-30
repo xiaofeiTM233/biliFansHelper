@@ -1,10 +1,12 @@
 // panel/app/shell.tsx
 "use client";
 
-import { ConfigProvider, Layout, Menu, Tag, Typography, theme } from "antd";
+import { LogoutOutlined } from "@ant-design/icons";
+import { Button, Card, Checkbox, ConfigProvider, Form, Input, Layout, Menu, Spin, Tag, Typography, theme } from "antd";
 import type { MenuProps } from "antd";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, type ReactNode, type SVGProps } from "react";
+import { useEffect, useState, type ReactNode, type SVGProps } from "react";
+import { connect, logout, useConnection, verify } from "@/lib/connection";
 
 // antd 会向图标注入 item-icon 类名，必须透传到 svg，菜单项才会按规则留出图标与文字的间距
 function MenuIcon({ children, ...props }: SVGProps<SVGSVGElement> & { children: ReactNode }) {
@@ -93,10 +95,85 @@ const SIDER_MENU_THEME = {
   },
 };
 
+// 未连接时替代主界面：填写服务端地址与访问令牌，服务端未启用鉴权时令牌可留空
+function ConnectForm({ error }: { error: string }) {
+  const { connection } = useConnection();
+  const [submitting, setSubmitting] = useState(false);
+  const [form] = Form.useForm<{ apiBase: string; token: string; remember: boolean }>();
+
+  const onFinish = async (values: { apiBase: string; token: string; remember: boolean }) => {
+    setSubmitting(true);
+    try {
+      await connect(values);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, background: "#0a0a0a" }}>
+      <Card style={{ width: 400 }}>
+        <div style={{ textAlign: "center", marginBlockEnd: 24 }}>
+          <span style={{ display: "inline-grid", placeItems: "center", width: 44, height: 44, borderRadius: 12, background: "#1677ff", color: "#fff", marginBlockEnd: 12 }}>
+            <MenuIcon style={{ width: 24, height: 24 }}>
+              <path d="M12 3l2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.8-5.4 2.8 1-6L3.3 9.4l6-.9z" />
+            </MenuIcon>
+          </span>
+          <div style={{ fontSize: 16, fontWeight: 600 }}>粉丝团任务助手</div>
+          <Typography.Text type="secondary">连接到服务端</Typography.Text>
+        </div>
+        {error ? (
+          <Typography.Text type="danger" style={{ display: "block", marginBlockEnd: 16 }}>
+            {error}
+          </Typography.Text>
+        ) : null}
+        <Form
+          form={form}
+          layout="vertical"
+          initialValues={{ apiBase: connection.apiBase, token: connection.token, remember: connection.remember }}
+          onFinish={onFinish}
+        >
+          <Form.Item name="apiBase" label="服务端地址" extra="留空表示与面板同源">
+            <Input placeholder="http://127.0.0.1:5700" autoComplete="url" />
+          </Form.Item>
+          <Form.Item name="token" label="访问令牌" extra="服务端未启用鉴权时可留空">
+            <Input.Password autoComplete="current-password" />
+          </Form.Item>
+          <Form.Item name="remember" valuePropName="checked" style={{ marginBlockEnd: 16 }}>
+            <Checkbox>记住访问令牌</Checkbox>
+          </Form.Item>
+          <Button type="primary" htmlType="submit" block loading={submitting}>
+            连接
+          </Button>
+        </Form>
+      </Card>
+    </div>
+  );
+}
+
 export default function AppShell({ children }: { children: ReactNode }) {
+  const { status, error } = useConnection();
+  // 首次挂载用已保存的凭据验证一次；服务端未启用鉴权时直接进入，无需用户操作
+  useEffect(() => {
+    void verify();
+  }, []);
+
+  if (status === "checking") {
+    return (
+      <div style={{ minHeight: "100vh", display: "grid", placeItems: "center" }}>
+        <Spin size="large" />
+      </div>
+    );
+  }
+  if (status === "disconnected") return <ConnectForm error={error} />;
+  return <MainLayout>{children}</MainLayout>;
+}
+
+function MainLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { token } = theme.useToken();
+  const { connection } = useConnection();
   const [collapsed, setCollapsed] = useState(false);
   // 页面会以 .html 地址直接打开，去掉后缀才能与预渲染时的路径一致，否则水合时标题文本对不上
   const current = pathname === "/" ? "/" : pathname.replace(/\.html$/, "").replace(/\/+$/, "");
@@ -205,12 +282,20 @@ export default function AppShell({ children }: { children: ReactNode }) {
         >
           <span style={{ fontSize: 15, fontWeight: 600 }}>{PAGE_TITLES[current] ?? "仪表盘"}</span>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 12 }}>
+            {connection.apiBase ? (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }} title={connection.apiBase}>
+                {connection.apiBase}
+              </Typography.Text>
+            ) : null}
             <Tag color="success" style={{ marginInlineEnd: 0 }}>
               ● 服务正常
             </Tag>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               自动刷新已开启
             </Typography.Text>
+            <Button type="text" size="small" icon={<LogoutOutlined />} onClick={logout}>
+              断开
+            </Button>
           </span>
         </Layout.Header>
         <Layout.Content style={{ padding: 24 }}>{children}</Layout.Content>
