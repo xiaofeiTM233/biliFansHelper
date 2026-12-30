@@ -652,23 +652,42 @@ async def main() -> None:
         finally:
             state_cache.STATE_PATH = original_path
 
-    # 关注页开播列表按 page 逐页拉全：两页合计达到 total_count 即停，不再请求第三页；空页同样终止
+    # 关注页开播列表在播优先排列：逐页拉取，遇到首个未开播项即止且只返回在播项，不再请求第三页
     pages = {
-        1: {"data": {"list": [{"uid": 1}], "total_count": 3}},
-        2: {"data": {"list": [{"uid": 2}, {"uid": 3}], "total_count": 3}},
+        1: {
+            "data": {
+                "list": [{"uid": 1, "is_living": True}, {"uid": 2, "is_living": True}]
+            }
+        },
+        2: {
+            "data": {
+                "list": [{"uid": 3, "is_living": True}, {"uid": 4, "is_living": False}]
+            }
+        },
+        3: {"data": {"list": [{"uid": 5, "is_living": True}]}},
     }
     asked: list[int] = []
 
     async def fake_request(method, url, params=None):
         asked.append(params["page"])
-        return pages.get(params["page"], {"data": {"list": [], "total_count": 3}})
+        return pages.get(params["page"], {"data": {"list": []}})
 
     api = BiliApi("verify", None)
     api._request = fake_request
     api._signed = lambda params: params
     items = await api.get_my_following_live()
     assert [item["uid"] for item in items] == [1, 2, 3] and asked == [1, 2], (
-        f"开播列表应按 total_count 翻页拉全: {asked}"
+        f"开播列表应拉到首个未开播项为止: {asked}"
+    )
+    # 第一页就出现未开播项时立即停止，不返回未开播项也不翻页
+    pages[1] = {
+        "data": {
+            "list": [{"uid": 9, "is_living": False}, {"uid": 1, "is_living": True}]
+        }
+    }
+    asked.clear()
+    assert await api.get_my_following_live() == [] and asked == [1], (
+        "首页遇到未开播项应停止翻页"
     )
 
     # 跨天清理：前一天的房间、统计、触发记录与观看排队清空，执行中的点赞任务被终止，当天重复调用不再清理
