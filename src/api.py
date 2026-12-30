@@ -52,6 +52,8 @@ class HeartbeatSignUnavailable(Exception):
 
 # 通用表情包的包名，直播间表情包里其余包都算该房间的粉丝团表情
 COMMON_EMOTE_PACKAGES = frozenset({"通用表情", "emoji"})
+# 关注页开播列表一次最多拉取的页数，正常按 total_count 或空页提前结束
+FOLLOWING_MAX_PAGES = 20
 
 
 @dataclass(frozen=True)
@@ -329,12 +331,20 @@ class BiliApi:
         return payload.get("data") or {}
 
     async def get_my_following_live(self) -> list[dict]:
-        # App 关注页开播列表：返回当前账号关注且正在直播的房间，total_count 为在播人数
+        # App 关注页开播列表：返回当前账号关注且正在直播的全部房间，按 page 逐页拉全
+        # total_count 为在播人数，拉够即停；空页与页数上限兼作异常接口下的终点，避免无限翻页
         url = f"{LIVE_API}/xlive/app-interface/v2/index/myFollowing"
-        params = self._signed({"network": "wifi"})
-        payload = await self._request("GET", url, params=params)
-        data = payload.get("data") or {}
-        return data.get("list") or []
+        items: list[dict] = []
+        for page in range(1, FOLLOWING_MAX_PAGES + 1):
+            params = self._signed({"network": "wifi", "page": page})
+            payload = await self._request("GET", url, params=params)
+            data = payload.get("data") or {}
+            batch = data.get("list") or []
+            items.extend(batch)
+            total = data.get("total_count")
+            if not batch or isinstance(total, int) and len(items) >= total:
+                break
+        return items
 
     async def get_room_emoticons(self, room_id: int) -> list[dict]:
         # 直播间表情包：web 接口对 APP 签名同样放行，platform 取 pc 以得到按包分组的列表结构

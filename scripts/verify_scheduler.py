@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src import scheduler as scheduler_mod
 from src import state_cache
-from src.api import BiliApiError
+from src.api import BiliApi, BiliApiError
 from src.config import Settings
 from src.log import setup_logging
 from src.scheduler import AccountWorker, Scheduler
@@ -651,6 +651,25 @@ async def main() -> None:
             assert medals, "跨天后牌子状态应保留"
         finally:
             state_cache.STATE_PATH = original_path
+
+    # 关注页开播列表按 page 逐页拉全：两页合计达到 total_count 即停，不再请求第三页；空页同样终止
+    pages = {
+        1: {"data": {"list": [{"uid": 1}], "total_count": 3}},
+        2: {"data": {"list": [{"uid": 2}, {"uid": 3}], "total_count": 3}},
+    }
+    asked: list[int] = []
+
+    async def fake_request(method, url, params=None):
+        asked.append(params["page"])
+        return pages.get(params["page"], {"data": {"list": [], "total_count": 3}})
+
+    api = BiliApi("verify", None)
+    api._request = fake_request
+    api._signed = lambda params: params
+    items = await api.get_my_following_live()
+    assert [item["uid"] for item in items] == [1, 2, 3] and asked == [1, 2], (
+        f"开播列表应按 total_count 翻页拉全: {asked}"
+    )
 
     # 跨天清理：前一天的房间、统计、触发记录与观看排队清空，执行中的点赞任务被终止，当天重复调用不再清理
     worker.queue_watch_order()
