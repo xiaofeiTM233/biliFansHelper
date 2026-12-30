@@ -34,7 +34,6 @@ import {
   CloseOutlined,
   ControlOutlined,
   LikeOutlined,
-  LockOutlined,
   MessageOutlined,
   PlayCircleOutlined,
   PlusOutlined,
@@ -412,6 +411,84 @@ function ListSummaryField({
   );
 }
 
+// 访问控制行只展示摘要，令牌与来源在弹窗里编辑；字段本身用隐藏输入注册进表单以参与变更检测
+function AccessSummaryField({ onEdit }: { onEdit: () => void }) {
+  const token = Form.useWatch("access_token") as string | undefined;
+  const origins = Form.useWatch("allow_origins") as string[] | undefined;
+  const count = origins?.length ?? 0;
+  return (
+    <>
+      <Form.Item name="access_token" hidden />
+      <Form.Item name="allow_origins" hidden />
+      <Typography.Text type="secondary" style={{ whiteSpace: "nowrap" }}>
+        {token ? "令牌已启用" : "未启用令牌"} · {count > 0 ? `${count} 个来源` : "仅同源"}
+      </Typography.Text>
+      <Button size="small" onClick={onEdit}>配置</Button>
+    </>
+  );
+}
+
+// 访问控制在弹窗里编辑：令牌与允许来源均为服务端级配置，确定时校验来源格式后回写表单
+function AccessControlModal({
+  open,
+  token,
+  origins,
+  onCancel,
+  onOk,
+}: {
+  open: boolean;
+  token: string;
+  origins: string[];
+  onCancel: () => void;
+  onOk: (token: string, origins: string[]) => void;
+}) {
+  const { message } = App.useApp();
+  const [tokenDraft, setTokenDraft] = useState("");
+  const [originDraft, setOriginDraft] = useState<string[]>([]);
+  useEffect(() => {
+    if (open) {
+      setTokenDraft(token);
+      setOriginDraft(origins);
+    }
+  }, [open, token, origins]);
+  const submit = () => {
+    const cleaned = [...new Set(originDraft.map((s) => s.trim()).filter(Boolean))];
+    if (!cleaned.every((origin) => /^https?:\/\//.test(origin))) {
+      message.error("允许来源需以 http:// 或 https:// 开头");
+      return;
+    }
+    onOk(tokenDraft.trim(), cleaned);
+  };
+  return (
+    <Modal open={open} title="访问控制" onCancel={onCancel} onOk={submit} okText="确定" cancelText="取消" width={520}>
+      <Flex vertical gap={12} style={{ paddingTop: 8 }}>
+        <div>
+          <Typography.Text strong>访问令牌</Typography.Text>
+          <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 8 }}>
+            设置后所有接口都需携带该令牌，面板连接时填写一致的内容；修改后本面板自动同步，其他设备需重新填写。留空不启用鉴权
+          </Typography.Paragraph>
+          <Input.Password value={tokenDraft} onChange={(e) => setTokenDraft(e.target.value)} placeholder="留空不启用" autoComplete="new-password" />
+        </div>
+        <div>
+          <Typography.Text strong>允许来源</Typography.Text>
+          <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 8 }}>
+            面板与服务端不在同一地址时，把面板的完整来源（协议+域名+端口）填入，每项按回车添加；留空表示只允许同源访问
+          </Typography.Paragraph>
+          <Select
+            mode="tags"
+            open={false}
+            style={{ width: "100%" }}
+            placeholder="https://your-panel.vercel.app"
+            tokenSeparators={[",", " "]}
+            value={originDraft}
+            onChange={setOriginDraft}
+          />
+        </div>
+      </Flex>
+    </Modal>
+  );
+}
+
 // 弹幕内容在弹窗里编辑：文字逐行填写，粉丝团表情按序号区间取用；确定时去空去重并校验区间后回写
 function DanmakuContentModal({
   open,
@@ -587,6 +664,7 @@ export default function SettingsPage() {
   const [rooms, setRooms] = useState<PickedRoom[]>([]);
   const [picker, setPicker] = useState<PickerField | null>(null);
   const [poolOpen, setPoolOpen] = useState(false);
+  const [accessOpen, setAccessOpen] = useState(false);
   const watchOrderStart = Form.useWatch("watch_order_start", form) as string | undefined;
   const watchOrderAutofill = Form.useWatch("watch_order_autofill", form) as boolean | undefined;
   // 可排总数按开始时刻到 24:00 估算；未填开始时间或关闭补位时不限制
@@ -670,6 +748,14 @@ export default function SettingsPage() {
     form.setFieldValue("danmaku_emote_range", emoteRange);
     syncDraft();
     setPoolOpen(false);
+  };
+
+  // 访问控制弹窗确定后回写两个字段并触发自动保存
+  const applyAccess = (token: string, origins: string[]) => {
+    form.setFieldValue("access_token", token);
+    form.setFieldValue("allow_origins", origins);
+    syncDraft();
+    setAccessOpen(false);
   };
 
   const discard = () => {
@@ -1158,7 +1244,7 @@ export default function SettingsPage() {
           </SettingRow>
         </Card>
 
-        <div className="settings-grid-bottom">
+        <Flex vertical gap={12}>
           <Card title={<CardTitle icon={<ControlOutlined />}>全局策略</CardTitle>} extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>对所有账号生效</Typography.Text>} styles={CARD_STYLES}>
             <SettingRow label="亲密度阈值" desc="达标跳过，0 不限" tip="今日亲密度达到该值的牌子跳过任务，0 为不限制">
               <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.min_intimacy_threshold !== cur.min_intimacy_threshold}>
@@ -1231,50 +1317,11 @@ export default function SettingsPage() {
                 }}
               </Form.Item>
             </SettingRow>
-          </Card>
-          <Card
-            title={<CardTitle icon={<LockOutlined />}>访问控制</CardTitle>}
-            extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>对本服务端生效</Typography.Text>}
-            styles={CARD_STYLES}
-          >
-            <SettingRow
-              label="访问令牌"
-              desc="留空不启用鉴权"
-              tip="设置后所有接口都需携带该令牌，面板连接时填写一致的内容；修改后本面板自动同步，其他设备需重新填写"
-            >
-              <Form.Item name="access_token" noStyle>
-                <Input.Password style={{ width: 220 }} placeholder="未启用" autoComplete="new-password" />
-              </Form.Item>
-            </SettingRow>
-            <SettingRow
-              label="允许来源"
-              desc="面板分离部署时填写"
-              tip="面板与服务端不在同一地址时，把面板的完整来源（协议+域名+端口）填入，每项按回车添加；留空表示只允许同源访问"
-            >
-              <Form.Item
-                name="allow_origins"
-                style={{ marginInlineEnd: 0 }}
-                rules={[
-                  {
-                    validator: (_, value: string[]) =>
-                      (value ?? []).every((origin) => /^https?:\/\//.test(origin))
-                        ? Promise.resolve()
-                        : Promise.reject(new Error("来源需以 http:// 或 https:// 开头")),
-                  },
-                ]}
-              >
-                <Select
-                  mode="tags"
-                  open={false}
-                  style={{ minWidth: 260 }}
-                  placeholder="https://your-panel.vercel.app"
-                  tokenSeparators={[",", " "]}
-                />
-              </Form.Item>
+            <SettingRow label="访问控制" desc="对本服务端生效" tip="访问令牌开启后所有接口需鉴权；允许来源用于面板与服务端分离部署时的跨域访问">
+              <AccessSummaryField onEdit={() => setAccessOpen(true)} />
             </SettingRow>
           </Card>
           <Card
-            className="settings-accounts-card"
             title={<CardTitle icon={<TeamOutlined />}>账号管理</CardTitle>}
             extra={<Button size="small" icon={<PlusOutlined />} disabled={submitting} onClick={addDraft}>添加账号</Button>}
             styles={{ header: { padding: "8px 20px", minHeight: 44 }, body: { padding: 0 } }}
@@ -1302,7 +1349,7 @@ export default function SettingsPage() {
             ) : null}
             <div className="table-note">每个账号独立执行任务。触发方式、执行时刻与轮询间隔始终走全局，其余参数可通过「配置」按账号覆盖。</div>
           </Card>
-      </div>
+        </Flex>
       </div>
       </Form>
 
@@ -1359,6 +1406,13 @@ export default function SettingsPage() {
         emoteRange={form.getFieldValue("danmaku_emote_range") ?? []}
         onCancel={() => setPoolOpen(false)}
         onOk={applyPool}
+      />
+      <AccessControlModal
+        open={accessOpen}
+        token={form.getFieldValue("access_token") ?? ""}
+        origins={form.getFieldValue("allow_origins") ?? []}
+        onCancel={() => setAccessOpen(false)}
+        onOk={applyAccess}
       />
     </Flex>
   );
