@@ -1,8 +1,9 @@
 // panel/lib/connection.ts
 import { useSyncExternalStore } from "react";
 
-// 构建期可用 NEXT_PUBLIC_API_BASE 预置后端地址，运行期以连接配置优先
-const DEFAULT_API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "";
+// 构建期可用 NEXT_PUBLIC_API_BASE 指定默认服务端；未指定时公共面板预填本机地址，由用户按需修改
+const BUILD_API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "";
+export const DEFAULT_API_BASE = BUILD_API_BASE || "http://127.0.0.1:5700";
 const STORAGE_KEY = "fansmedal_panel.connection";
 
 // checking 仅用于首次挂载时的验证，避免登录表单闪现
@@ -36,7 +37,7 @@ function createInitialState(): ConnectionState {
   const stored = readStored();
   return {
     connection: {
-      apiBase: normalizeBaseUrl(stored.apiBase ?? DEFAULT_API_BASE),
+      apiBase: normalizeBaseUrl(stored.apiBase ?? BUILD_API_BASE),
       token: stored.token ?? "",
       remember: Boolean(stored.remember && stored.token),
     },

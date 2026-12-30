@@ -6,7 +6,7 @@ import { Button, Card, Checkbox, ConfigProvider, Form, Input, Layout, Menu, Spin
 import type { MenuProps } from "antd";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode, type SVGProps } from "react";
-import { connect, logout, useConnection, verify } from "@/lib/connection";
+import { connect, DEFAULT_API_BASE, logout, useConnection, verify } from "@/lib/connection";
 
 // antd 会向图标注入 item-icon 类名，必须透传到 svg，菜单项才会按规则留出图标与文字的间距
 function MenuIcon({ children, ...props }: SVGProps<SVGSVGElement> & { children: ReactNode }) {
@@ -130,11 +130,15 @@ function ConnectForm({ error }: { error: string }) {
         <Form
           form={form}
           layout="vertical"
-          initialValues={{ apiBase: connection.apiBase, token: connection.token, remember: connection.remember }}
+          initialValues={{
+            apiBase: connection.apiBase || DEFAULT_API_BASE,
+            token: connection.token,
+            remember: connection.remember,
+          }}
           onFinish={onFinish}
         >
-          <Form.Item name="apiBase" label="服务端地址" extra="留空表示与面板同源">
-            <Input placeholder="http://127.0.0.1:5700" autoComplete="url" />
+          <Form.Item name="apiBase" label="服务端地址" extra="默认为本机地址，服务端运行在其他机器时请修改">
+            <Input placeholder={DEFAULT_API_BASE} autoComplete="url" />
           </Form.Item>
           <Form.Item name="token" label="访问令牌" extra="服务端未启用鉴权时可留空">
             <Input.Password autoComplete="current-password" />
