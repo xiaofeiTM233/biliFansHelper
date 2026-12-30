@@ -575,26 +575,38 @@ class AccountWorker:
         self, room_ids: set[int] | None = None, *, manual: bool = False
     ) -> None:
         # 点赞任务：开播中的待做房间每天按 like_rounds 轮上报；like_cd=-1 表示关闭
-        # 开播状态只约束自动调度，手动执行用户点名即上报
+        # 开播状态只约束自动调度，手动执行用户点名即上报；没有可执行房间时记下原因明细，避免只见触发不见动静
         if self.settings.like_cd == -1:
+            logger.info(f"{self.account_tag} 点赞已关闭（点赞间隔为 -1），跳过")
             return
         targets = []
+        reasons: dict[str, int] = {}
         for room in self.state.pending_rooms(self.settings):
             if room_ids is not None and room.room_id not in room_ids:
                 continue
             progress = room.tasks.get("like")
-            if (
-                (not manual and room.live_status != 1)
-                or room.like_reported
-                or (room.panel_checked and (progress is None or progress.done))
-                or not self._storage_allows(room, "like")
-            ):
+            reason = ""
+            if not manual and room.live_status != 1:
+                reason = "未开播"
+            elif room.like_reported:
+                reason = "今日已上报"
+            elif room.panel_checked and (progress is None or progress.done):
+                reason = "面板已完成"
+            elif not self._storage_allows(room, "like"):
+                reason = "牌子储满"
+            if reason:
+                reasons[reason] = reasons.get(reason, 0) + 1
                 continue
             existed = self.like_tasks.get(room.room_id)
             if existed and not existed.done():
+                reasons["正在执行中"] = reasons.get("正在执行中", 0) + 1
                 continue
             targets.append(room)
         if not targets:
+            detail = "，".join(f"{k} {v} 个" for k, v in reasons.items())
+            logger.info(
+                f"{self.account_tag} 点赞任务无可执行房间：{detail or '无待做房间'}"
+            )
             return
         # 多房间由同一个后台任务串行上报，同一房间的去重键仍指向这个任务
         task = asyncio.create_task(self._like_rooms(targets, manual=manual))
@@ -722,6 +734,10 @@ class AccountWorker:
             ):
                 continue
             added += self._enqueue_watch(room, fixed_minutes, front)
+        if not added and room_ids:
+            logger.info(
+                f"{self.account_tag} 观看任务无可排入房间：未开播、已完成、已排队或已在观看中"
+            )
         # 本次没有新排入但队列里仍有等待项时，也要确保串行执行任务在跑
         self._ensure_watch_runner()
         return added
@@ -1154,6 +1170,12 @@ class Scheduler:
                     await worker.refresh()
                     if task in ("all", "like"):
                         worker.start_like(room_ids=rooms, manual=manual)
+                        # 点赞是后台串行任务，等它跑完再记完成，否则完成日志会先于点赞动作出现
+                        like_tasks = {id(t): t for t in worker.like_tasks.values()}
+                        if like_tasks:
+                            await asyncio.gather(
+                                *like_tasks.values(), return_exceptions=True
+                            )
                     if task in ("all", "watch"):
                         # 不带房间时按自动逻辑排当天这一轮，指定房间时直接观看所选房间
                         if rooms is None:
@@ -1167,7 +1189,9 @@ class Scheduler:
             scope = (
                 f"{task}/{account or '全部账号'}/{len(rooms) if rooms else '全部房间'}"
             )
-            logger.info(f"[调度] 手动任务完成：{scope}")
+            # 到这里弹幕与点赞已执行完毕，观看只完成排队，会话由串行队列在后台依次进行
+            note = "，观看会话由队列依次执行" if task in ("all", "watch") else ""
+            logger.info(f"[调度] 手动任务完成：{scope}{note}")
         finally:
             self._rounding = False
 
