@@ -1,0 +1,1375 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>粉丝团任务助手 · 界面预览</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0a0a0a;
+    --sider-bg: #141414;
+    --card-bg: #141414;
+    --border: #303030;
+    --border-strong: #424242;
+    --text: rgba(255, 255, 255, 0.85);
+    --text-2: rgba(255, 255, 255, 0.65);
+    --text-3: rgba(255, 255, 255, 0.45);
+    --primary: #1668dc;
+    --primary-hover: #3c89e8;
+    --success: #6abe39;
+    --success-bg: #162312;
+    --success-border: #274916;
+    --warning: #e8b339;
+    --warning-bg: #2b2111;
+    --warning-border: #443111;
+    --error: #e86c6e;
+    --error-bg: #2c1618;
+    --error-border: #451d1f;
+    --processing-bg: #111a2c;
+    --processing-border: #15325b;
+    --radius: 8px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+      Arial, "PingFang SC", "Microsoft YaHei", "Noto Sans", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 14px;
+    line-height: 1.5714;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select { font-family: inherit; }
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-thumb { background: #2f2f2f; border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: #3d3d3d; }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  /* ============ 布局 ============ */
+  .app { display: flex; height: 100vh; overflow: hidden; }
+
+  .sider {
+    width: 208px;
+    flex-shrink: 0;
+    background: var(--sider-bg);
+    border-right: 1px solid #1f1f1f;
+    display: flex;
+    flex-direction: column;
+  }
+  .brand {
+    height: 64px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 20px;
+    border-bottom: 1px solid #1f1f1f;
+  }
+  .brand-dot { color: var(--primary); font-size: 16px; line-height: 1; }
+  .brand-name { font-size: 15px; font-weight: 700; letter-spacing: 0.2px; white-space: nowrap; }
+
+  .menu { display: flex; flex-direction: column; gap: 4px; padding: 12px 8px; }
+  .menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 40px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 14px;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.15s, color 0.15s;
+  }
+  .menu-item svg { width: 16px; height: 16px; flex-shrink: 0; }
+  .menu-item:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+  .menu-item.active { background: var(--primary); color: #fff; }
+
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; height: 100vh; }
+  .header {
+    height: 64px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 24px;
+    background: var(--sider-bg);
+    border-bottom: 1px solid #1f1f1f;
+  }
+  .page-title { font-size: 15px; font-weight: 600; }
+  .header-right { display: flex; align-items: center; gap: 12px; }
+  .header-hint { font-size: 12px; color: var(--text-3); }
+
+  .content { flex: 1; overflow-y: auto; padding: 24px; }
+
+  .page { display: none; flex-direction: column; gap: 16px; }
+  .page.active { display: flex; }
+
+  /* ============ 通用 ============ */
+  .muted { color: var(--text-3); font-size: 13px; }
+  .dash { color: var(--text-3); }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+
+  .toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .toolbar-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .toolbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .sep { width: 1px; height: 12px; background: var(--border); }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 15px;
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--text);
+    font-size: 14px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 0.15s, border-color 0.15s, background 0.15s;
+  }
+  .btn:hover { color: var(--primary-hover); border-color: var(--primary-hover); }
+  .btn svg { width: 14px; height: 14px; }
+  .btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); color: #fff; }
+  .btn-sm { height: 28px; padding: 0 10px; font-size: 13px; }
+
+  .btn-link-danger {
+    border: none;
+    background: transparent;
+    color: var(--error);
+    padding: 0 4px;
+    height: 24px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .btn-link-danger:hover { color: #ff7875; }
+
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 22px;
+    padding: 0 7px;
+    font-size: 12px;
+    line-height: 1;
+    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    color: var(--text-2);
+    background: rgba(255, 255, 255, 0.04);
+    white-space: nowrap;
+  }
+  .tag-success { color: var(--success); background: var(--success-bg); border-color: var(--success-border); }
+  .tag-processing { color: #3c89e8; background: var(--processing-bg); border-color: var(--processing-border); }
+  .tag-warning { color: var(--warning); background: var(--warning-bg); border-color: var(--warning-border); }
+  .tag-error { color: var(--error); background: var(--error-bg); border-color: var(--error-border); }
+
+  /* ============ 统计卡 ============ */
+  .stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; }
+  .stat {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+  }
+  .stat-title { font-size: 14px; color: var(--text-2); margin-bottom: 4px; }
+  .stat-value { font-size: 26px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; }
+  .stat-value.accent { color: var(--primary-hover); }
+  .stat-suffix { font-size: 14px; font-weight: 400; color: var(--text-3); }
+  .stat-sub { margin-top: 4px; font-size: 12px; color: var(--text-3); }
+
+  /* ============ 卡片 ============ */
+  .card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 56px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border);
+  }
+  .card-title { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
+  .card-extra { font-size: 13px; color: var(--text-3); display: flex; align-items: center; gap: 8px; }
+  .card-body { padding: 20px; }
+
+  /* ============ 总览 ============ */
+  .overview-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .stack { display: flex; flex-direction: column; gap: 16px; }
+
+  .prog-track { width: 100%; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+  .prog-track.sm { margin-top: 8px; }
+
+  .acct-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .acct-stat {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid #1f1f1f;
+    border-radius: 6px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .acct-stat .k { font-size: 12px; color: var(--text-3); }
+  .acct-stat .v { font-size: 20px; font-weight: 600; line-height: 1.4; font-variant-numeric: tabular-nums; }
+  .acct-stat .v.accent { color: var(--primary-hover); }
+  .acct-stat .v small { font-size: 12px; font-weight: 400; color: var(--text-3); }
+
+  .task-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 16px; }
+  .task-prog { display: flex; flex-direction: column; gap: 6px; }
+  .task-prog-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; }
+  .task-prog-head .muted { font-size: 12px; }
+  .task-prog-foot { font-size: 12px; color: var(--text-3); }
+
+  .acct-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid #1f1f1f;
+  }
+
+  .kv {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 8px 0;
+    border-bottom: 1px solid #1f1f1f;
+    font-size: 13px;
+  }
+  .kv:first-child { padding-top: 0; }
+  .kv:last-child { border-bottom: none; padding-bottom: 0; }
+  .kv .k { color: var(--text-3); flex-shrink: 0; }
+  .kv .v { text-align: right; }
+
+  .dist-row { display: flex; flex-direction: column; gap: 6px; }
+  .dist-row + .dist-row { margin-top: 14px; }
+  .dist-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 13px; }
+  .dist-head .muted { font-size: 12px; }
+
+  .round-line { display: flex; gap: 10px; align-items: baseline; padding: 6px 0; font-size: 13px; }
+  .round-line + .round-line { border-top: 1px solid #1f1f1f; }
+  .round-time { flex-shrink: 0; width: 64px; font-family: var(--mono); font-size: 12px; color: var(--text-3); }
+
+  /* ============ 筛选 ============ */
+  .filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .input {
+    width: 100%;
+    height: 32px;
+    padding: 0 11px;
+    background: rgba(0, 0, 0, 0.25);
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 14px;
+    outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .input::placeholder { color: var(--text-3); }
+  .input:focus { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(22, 104, 220, 0.2); }
+  .input.select { width: auto; min-width: 140px; padding-right: 28px; cursor: pointer; }
+  .input.search { width: 210px; }
+  .input-sm { width: 150px; height: 28px; font-size: 13px; }
+
+  /* ============ 表格 ============ */
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th {
+    text-align: left;
+    padding: 10px 12px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-2);
+    background: rgba(255, 255, 255, 0.03);
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  td {
+    padding: 10px 12px;
+    font-size: 13px;
+    border-bottom: 1px solid #1f1f1f;
+    vertical-align: middle;
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover td { background: rgba(255, 255, 255, 0.03); }
+
+  .anchor { display: flex; align-items: center; gap: 10px; }
+  .avatar {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 600;
+    color: #fff;
+    flex-shrink: 0;
+  }
+  .anchor-text { display: flex; flex-direction: column; line-height: 1.35; }
+  .anchor-name { font-size: 13.5px; font-weight: 500; white-space: nowrap; }
+  .anchor-room { font-size: 12px; color: var(--text-3); font-family: var(--mono); }
+
+  .is-live { display: inline-flex; align-items: center; gap: 6px; color: var(--success); font-size: 13px; white-space: nowrap; }
+  .is-live i { width: 6px; height: 6px; border-radius: 50%; background: var(--success); }
+  .offline { color: var(--text-3); }
+
+  .bar { display: inline-flex; align-items: center; gap: 8px; }
+  .bar-track { width: 56px; height: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; flex-shrink: 0; }
+  .bar-fill { display: block; height: 100%; border-radius: 3px; background: var(--primary); }
+  .bar-fill.full { background: var(--success); }
+  .bar-num { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .task-done { color: var(--success); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .btn-row {
+    height: 24px;
+    padding: 0 9px;
+    font-size: 12px;
+    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 0.15s, border-color 0.15s;
+  }
+  .btn-row:hover { color: var(--primary-hover); border-color: var(--primary-hover); }
+
+  /* ============ 表单 ============ */
+  .form-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px 24px; }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field > label { font-size: 13px; color: var(--text-2); }
+  .field .input { padding: 0 11px; }
+
+  .switch-row { height: 32px; display: flex; align-items: center; }
+  .switch {
+    width: 40px;
+    height: 22px;
+    border-radius: 11px;
+    background: rgba(255, 255, 255, 0.25);
+    position: relative;
+    display: inline-block;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  .switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #fff;
+    transition: left 0.2s;
+  }
+  .switch.on { background: var(--primary); }
+  .switch.on::after { left: 20px; }
+
+  .form-stack { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
+  .form-actions { margin-top: 20px; }
+
+  /* ============ 日志 ============ */
+  .log-toolbar { display: flex; gap: 8px; align-items: center; }
+  .log-line { display: flex; align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px solid #1f1f1f; font-size: 13px; }
+  .log-line:last-child { border-bottom: none; }
+  .log-time { flex-shrink: 0; width: 64px; color: var(--text-3); font-size: 12px; font-family: var(--mono); }
+  .log-line .tag { flex-shrink: 0; min-width: 66px; }
+  .log-msg { color: var(--text); word-break: break-all; }
+
+  /* ============ 提示 ============ */
+  .toast {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    padding: 10px 16px;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    background: #1f1f1f;
+    color: var(--text);
+    font-size: 13px;
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+    transition: opacity 0.2s, transform 0.2s;
+    z-index: 10;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  /* ============ 响应式 ============ */
+  @media (max-width: 1200px) {
+    .overview-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 1100px) {
+    .stats { grid-template-columns: repeat(3, 1fr); }
+    .form-grid { grid-template-columns: repeat(2, 1fr); }
+    .acct-summary { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (max-width: 820px) {
+    .sider { display: none; }
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .task-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sider">
+    <div class="brand">
+      <span class="brand-dot">◉</span>
+      <span class="brand-name">粉丝团任务助手</span>
+    </div>
+    <nav class="menu">
+      <button class="menu-item active" data-page="dashboard" data-title="仪表盘">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/>
+          <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/>
+          <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/>
+          <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/>
+        </svg>
+        <span>仪表盘</span>
+      </button>
+      <button class="menu-item" data-page="tasks" data-title="任务面板">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/>
+          <rect x="9" y="3" width="6" height="4" rx="1"/>
+          <path d="M9 12h6"/>
+          <path d="M9 16h6"/>
+        </svg>
+        <span>任务面板</span>
+      </button>
+      <button class="menu-item" data-page="settings" data-title="设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+        <span>设置</span>
+      </button>
+      <button class="menu-item" data-page="logs" data-title="日志">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <polyline points="14 2 14 8 20 8"/>
+          <line x1="16" y1="13" x2="8" y2="13"/>
+          <line x1="16" y1="17" x2="8" y2="17"/>
+        </svg>
+        <span>日志</span>
+      </button>
+    </nav>
+  </aside>
+
+  <div class="main">
+    <header class="header">
+      <span class="page-title">仪表盘</span>
+      <div class="header-right">
+        <span class="tag tag-success">● 服务正常</span>
+        <span class="header-hint">自动刷新已开启</span>
+      </div>
+    </header>
+
+    <div class="content">
+      <!-- ==================== 仪表盘（总览） ==================== -->
+      <section class="page active" id="page-dashboard">
+        <div class="toolbar">
+          <div class="toolbar-info">
+            <span class="muted">2026-12-22</span>
+            <span class="sep"></span>
+            <span class="muted">2 个账号</span>
+            <span class="sep"></span>
+            <span class="muted">上次同步 12:03:45</span>
+          </div>
+          <div class="toolbar-actions">
+            <button class="btn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="23 4 23 10 17 10"/>
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+              </svg>
+              刷新
+            </button>
+            <button class="btn btn-primary" data-goto="tasks">任务面板</button>
+          </div>
+        </div>
+
+        <div class="stats">
+          <div class="stat">
+            <div class="stat-title">粉丝牌总数</div>
+            <div class="stat-value">9</div>
+            <div class="stat-sub">2 个账号</div>
+          </div>
+          <div class="stat">
+            <div class="stat-title">待做房间</div>
+            <div class="stat-value accent">7</div>
+            <div class="stat-sub">已完成 1 · 满级 1</div>
+          </div>
+          <div class="stat">
+            <div class="stat-title">直播中</div>
+            <div class="stat-value">4</div>
+            <div class="stat-sub">未播 5 个房间</div>
+          </div>
+          <div class="stat">
+            <div class="stat-title">正在挂机</div>
+            <div class="stat-value">3</div>
+            <div class="stat-sub">观看心跳维持中</div>
+          </div>
+          <div class="stat">
+            <div class="stat-title">今日任务完成</div>
+            <div class="stat-value">11<span class="stat-suffix">/24</span></div>
+            <div class="prog-track sm"><i class="bar-fill" style="width:45.8%"></i></div>
+            <div class="stat-sub">完成率 46%</div>
+          </div>
+        </div>
+
+        <div class="overview-grid">
+          <div class="stack">
+            <!-- 账号总览：飞小RAN -->
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">
+                  飞小RAN
+                  <span class="tag tag-processing">3 个直播中</span>
+                </div>
+                <div class="card-extra">7 个牌子 · 待做 5</div>
+              </div>
+              <div class="card-body">
+                <div class="acct-summary">
+                  <div class="acct-stat">
+                    <span class="k">今日完成</span>
+                    <span class="v">9<small> /18</small></span>
+                  </div>
+                  <div class="acct-stat">
+                    <span class="k">直播中</span>
+                    <span class="v">3</span>
+                  </div>
+                  <div class="acct-stat">
+                    <span class="k">待做房间</span>
+                    <span class="v accent">5</span>
+                  </div>
+                  <div class="acct-stat">
+                    <span class="k">正在挂机</span>
+                    <span class="v">2</span>
+                  </div>
+                </div>
+                <div class="task-grid">
+                  <div class="task-prog">
+                    <div class="task-prog-head">
+                      <span>弹幕</span>
+                      <span class="muted">4/6 完成</span>
+                    </div>
+                    <div class="prog-track"><i class="bar-fill" style="width:66.7%"></i></div>
+                    <div class="task-prog-foot">待 2 个房间</div>
+                  </div>
+                  <div class="task-prog">
+                    <div class="task-prog-head">
+                      <span>点赞</span>
+                      <span class="muted">3/6 完成</span>
+                    </div>
+                    <div class="prog-track"><i class="bar-fill" style="width:50%"></i></div>
+                    <div class="task-prog-foot">待 3 个房间</div>
+                  </div>
+                  <div class="task-prog">
+                    <div class="task-prog-head">
+                      <span>观看</span>
+                      <span class="muted">2/6 完成</span>
+                    </div>
+                    <div class="prog-track"><i class="bar-fill" style="width:33.3%"></i></div>
+                    <div class="task-prog-foot">待 4 个房间</div>
+                  </div>
+                </div>
+                <div class="acct-foot">
+                  <span class="muted">下次弹幕时刻 18:00</span>
+                  <button class="btn btn-sm" data-goto="tasks">查看任务面板 →</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 账号总览：小号备用 -->
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">
+                  小号备用
+                  <span class="tag tag-processing">1 个直播中</span>
+                </div>
+                <div class="card-extra">2 个牌子 · 待做 2</div>
+              </div>
+              <div class="card-body">
+                <div class="acct-summary">
+                  <div class="acct-stat">
+                    <span class="k">今日完成</span>
+                    <span class="v">2<small> /6</small></span>
+                  </div>
+                  <div class="acct-stat">
+                    <span class="k">直播中</span>
+                    <span class="v">1</span>
+                  </div>
+                  <div class="acct-stat">
+                    <span class="k">待做房间</span>
+                    <span class="v accent">2</span>
+                  </div>
+                  <div class="acct-stat">
+                    <span class="k">正在挂机</span>
+                    <span class="v">1</span>
+                  </div>
+                </div>
+                <div class="task-grid">
+                  <div class="task-prog">
+                    <div class="task-prog-head">
+                      <span>弹幕</span>
+                      <span class="muted">1/2 完成</span>
+                    </div>
+                    <div class="prog-track"><i class="bar-fill" style="width:50%"></i></div>
+                    <div class="task-prog-foot">待 1 个房间</div>
+                  </div>
+                  <div class="task-prog">
+                    <div class="task-prog-head">
+                      <span>点赞</span>
+                      <span class="muted">1/2 完成</span>
+                    </div>
+                    <div class="prog-track"><i class="bar-fill" style="width:50%"></i></div>
+                    <div class="task-prog-foot">待 1 个房间</div>
+                  </div>
+                  <div class="task-prog">
+                    <div class="task-prog-head">
+                      <span>观看</span>
+                      <span class="muted">0/2 完成</span>
+                    </div>
+                    <div class="prog-track"><i class="bar-fill" style="width:0%"></i></div>
+                    <div class="task-prog-foot">待 2 个房间</div>
+                  </div>
+                </div>
+                <div class="acct-foot">
+                  <span class="muted">下次弹幕时刻 18:00</span>
+                  <button class="btn btn-sm" data-goto="tasks">查看任务面板 →</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="stack">
+            <!-- 任务完成分布 -->
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">任务完成分布</div>
+                <div class="card-extra">按房间计 · 共 8 个有效房间</div>
+              </div>
+              <div class="card-body">
+                <div class="dist-row">
+                  <div class="dist-head">
+                    <span>弹幕</span>
+                    <span class="muted">5/8 完成 · 待 3</span>
+                  </div>
+                  <div class="prog-track"><i class="bar-fill" style="width:62.5%"></i></div>
+                </div>
+                <div class="dist-row">
+                  <div class="dist-head">
+                    <span>点赞</span>
+                    <span class="muted">4/8 完成 · 待 4</span>
+                  </div>
+                  <div class="prog-track"><i class="bar-fill" style="width:50%"></i></div>
+                </div>
+                <div class="dist-row">
+                  <div class="dist-head">
+                    <span>观看</span>
+                    <span class="muted">2/8 完成 · 待 6</span>
+                  </div>
+                  <div class="prog-track"><i class="bar-fill" style="width:25%"></i></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 调度信息 -->
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">调度信息</div>
+              </div>
+              <div class="card-body">
+                <div class="kv">
+                  <span class="k">状态刷新间隔</span>
+                  <span class="v">120 秒</span>
+                </div>
+                <div class="kv">
+                  <span class="k">下次刷新</span>
+                  <span class="v">约 1 分 15 秒后</span>
+                </div>
+                <div class="kv">
+                  <span class="k">弹幕触发时刻</span>
+                  <span class="v mono">04:00 · 10:00 · 18:00</span>
+                </div>
+                <div class="kv">
+                  <span class="k">下一个弹幕时刻</span>
+                  <span class="v">18:00（5 小时 56 分后）</span>
+                </div>
+                <div class="kv">
+                  <span class="k">观看心跳间隔</span>
+                  <span class="v">60 秒</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 上一轮执行 -->
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">上一轮执行</div>
+                <div class="card-extra">12:03:45</div>
+              </div>
+              <div class="card-body">
+                <div class="round-line">
+                  <span class="round-time">12:03:45</span>
+                  <span>刷新 9 个房间，待做 7 个</span>
+                </div>
+                <div class="round-line">
+                  <span class="round-time">12:03:44</span>
+                  <span>点赞 2 个开播房间，各 300 次</span>
+                </div>
+                <div class="round-line">
+                  <span class="round-time">12:03:42</span>
+                  <span>观看心跳 3 路维持中</span>
+                </div>
+                <div class="round-line">
+                  <span class="round-time">12:03:40</span>
+                  <span>弹幕未到触发时刻，跳过</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 任务面板（完成状态 + 执行） ==================== -->
+      <section class="page" id="page-tasks">
+        <div class="toolbar">
+          <div class="toolbar-info">
+            <span class="muted">共 9 个牌子</span>
+            <span class="sep"></span>
+            <span class="muted">待做 7</span>
+            <span class="sep"></span>
+            <span class="muted">直播中 4</span>
+            <span class="sep"></span>
+            <span class="muted">最近刷新 12:03:45</span>
+          </div>
+          <div class="toolbar-actions">
+            <button class="btn btn-sm" data-run="仅弹幕任务">仅弹幕</button>
+            <button class="btn btn-sm" data-run="仅点赞任务">仅点赞</button>
+            <button class="btn btn-sm" data-run="仅观看任务">仅观看</button>
+            <button class="btn btn-primary" data-run="一轮任务">立即执行一轮</button>
+          </div>
+        </div>
+
+        <div class="filters">
+          <select class="input select">
+            <option>全部账号</option>
+            <option>飞小RAN</option>
+            <option>小号备用</option>
+          </select>
+          <select class="input select">
+            <option>全部状态</option>
+            <option>待做</option>
+            <option>已完成</option>
+            <option>满级</option>
+          </select>
+          <select class="input select">
+            <option>全部开播状态</option>
+            <option>直播中</option>
+            <option>未播</option>
+          </select>
+          <input class="input search" placeholder="搜索主播 / 房间号…" />
+          <span class="muted" style="margin-left: auto">自动刷新 5s</span>
+        </div>
+
+        <!-- 账号：飞小RAN -->
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">
+              飞小RAN
+              <span class="tag tag-processing">3 个直播中</span>
+            </div>
+            <div class="card-extra">7 个牌子 · 待做 5 · 已完成 1 · 满级 1</div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="min-width: 190px">主播</th>
+                  <th style="width: 80px">等级</th>
+                  <th style="width: 90px">开播</th>
+                  <th style="width: 210px">今日亲密度</th>
+                  <th style="width: 110px">弹幕</th>
+                  <th style="width: 110px">点赞</th>
+                  <th style="width: 110px">观看</th>
+                  <th style="width: 90px">状态</th>
+                  <th style="width: 80px">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>
+                    <div class="anchor">
+                      <span class="avatar" style="background:#3b5bdb">夜</span>
+                      <div class="anchor-text">
+                        <span class="anchor-name">夜行生物</span>
+                        <span class="anchor-room">407149</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="tag">Lv.28</span></td>
+                  <td><span class="is-live"><i></i>直播中</span></td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:50%"></i></span>
+                      <span class="bar-num">15/30</span>
+                    </div>
+                  </td>
+                  <td><span class="task-done">✓ 10/10</span></td>
+                  <td><span class="task-done">✓ 10/10</span></td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:80%"></i></span>
+                      <span class="bar-num">8/10</span>
+                    </div>
+                  </td>
+                  <td><span class="tag tag-processing">待做</span></td>
+                  <td><button class="btn-row" data-run="夜行生物 的待做任务">执行</button></td>
+                </tr>
+                <tr>
+                  <td>
+                    <div class="anchor">
+                      <span class="avatar" style="background:#2f9e44">咕</span>
+                      <div class="anchor-text">
+                        <span class="anchor-name">咕咕咕社长</span>
+                        <span class="anchor-room">21452505</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="tag">Lv.32</span></td>
+                  <td><span class="is-live"><i></i>直播中</span></td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:66.7%"></i></span>
+                      <span class="bar-num">20/30</span>
+                    </div>
+                  </td>
+                  <td><span class="task-done">✓ 10/10</span></td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:50%"></i></span>
+                      <span class="bar-num">5/10</span>
+                    </div>
+                  </td>
+                  <td><span class="task-done">✓ 10/10</span></td>
+                  <td><span class="tag tag-processing">待做</span></td>
+                  <td><button class="btn-row" data-run="咕咕咕社长 的待做任务">执行</button></td>
+                </tr>
+                <tr>
+                  <td>
+                    <div class="anchor">
+                      <span class="avatar" style="background:#e8590c">摸</span>
+                      <div class="anchor-text">
+                        <span class="anchor-name">摸鱼的喵</span>
+                        <span class="anchor-room">8765432</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="tag">Lv.21</span></td>
+                  <td><span class="offline">未播</span></td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:26.7%"></i></span>
+                      <span class="bar-num">8/30</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:50%"></i></span>
+                      <span class="bar-num">5/10</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:0%"></i></span>
+                      <span class="bar-num">0/10</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:0%"></i></span>
+                      <span class="bar-num">0/10</span>
+                    </div>
+                  </td>
+                  <td><span class="tag tag-processing">待做</span></td>
+                  <td><button class="btn-row" data-run="摸鱼的喵 的待做任务">执行</button></td>
+                </tr>
+                <tr>
+                  <td>
+                    <div class="anchor">
+                      <span class="avatar" style="background:#7048e8">白</span>
+                      <div class="anchor-text">
+                        <span class="anchor-name">白夜WhiteNight</span>
+                        <span class="anchor-room">123456</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="tag">Lv.18</span></td>
+                  <td><span class="offline">未播</span></td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill full" style="width:100%"></i></span>
+                      <span class="bar-num">30/30</span>
+                      <span class="tag tag-success">免费已满</span>
+                    </div>
+                  </td>
+                  <td><span class="task-done">✓ 10/10</span></td>
+                  <td><span class="task-done">✓ 10/10</span></td>
+                  <td><span class="task-done">✓ 10/10</span></td>
+                  <td><span class="tag tag-success">已完成</span></td>
+                  <td><span class="dash">—</span></td>
+                </tr>
+                <tr>
+                  <td>
+                    <div class="anchor">
+                      <span class="avatar" style="background:#0c8599">今</span>
+                      <div class="anchor-text">
+                        <span class="anchor-name">今天也要早睡</span>
+                        <span class="anchor-room">6654321</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="tag tag-warning">Lv.120</span></td>
+                  <td><span class="offline">未播</span></td>
+                  <td><span class="dash">—</span></td>
+                  <td><span class="dash">—</span></td>
+                  <td><span class="dash">—</span></td>
+                  <td><span class="dash">—</span></td>
+                  <td><span class="tag tag-warning">满级</span></td>
+                  <td><span class="dash">—</span></td>
+                </tr>
+                <tr>
+                  <td>
+                    <div class="anchor">
+                      <span class="avatar" style="background:#c2255c">星</span>
+                      <div class="anchor-text">
+                        <span class="anchor-name">星野小A</span>
+                        <span class="anchor-room">5201314</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="tag">Lv.15</span></td>
+                  <td><span class="is-live"><i></i>直播中</span></td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:40%"></i></span>
+                      <span class="bar-num">12/30</span>
+                    </div>
+                  </td>
+                  <td><span class="task-done">✓ 10/10</span></td>
+                  <td><span class="task-done">✓ 10/10</span></td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:40%"></i></span>
+                      <span class="bar-num">4/10</span>
+                    </div>
+                  </td>
+                  <td><span class="tag tag-processing">待做</span></td>
+                  <td><button class="btn-row" data-run="星野小A 的待做任务">执行</button></td>
+                </tr>
+                <tr>
+                  <td>
+                    <div class="anchor">
+                      <span class="avatar" style="background:#f08c00">柠</span>
+                      <div class="anchor-text">
+                        <span class="anchor-name">柠檬不萌</span>
+                        <span class="anchor-room">33445566</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="tag">Lv.27</span></td>
+                  <td><span class="offline">未播</span></td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:0%"></i></span>
+                      <span class="bar-num">0/30</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:0%"></i></span>
+                      <span class="bar-num">0/10</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:0%"></i></span>
+                      <span class="bar-num">0/10</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:0%"></i></span>
+                      <span class="bar-num">0/10</span>
+                    </div>
+                  </td>
+                  <td><span class="tag tag-processing">待做</span></td>
+                  <td><button class="btn-row" data-run="柠檬不萌 的待做任务">执行</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 账号：小号备用 -->
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">
+              小号备用
+              <span class="tag tag-processing">1 个直播中</span>
+            </div>
+            <div class="card-extra">2 个牌子 · 待做 2</div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="min-width: 190px">主播</th>
+                  <th style="width: 80px">等级</th>
+                  <th style="width: 90px">开播</th>
+                  <th style="width: 210px">今日亲密度</th>
+                  <th style="width: 110px">弹幕</th>
+                  <th style="width: 110px">点赞</th>
+                  <th style="width: 110px">观看</th>
+                  <th style="width: 90px">状态</th>
+                  <th style="width: 80px">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>
+                    <div class="anchor">
+                      <span class="avatar" style="background:#4263eb">哇</span>
+                      <div class="anchor-text">
+                        <span class="anchor-name">哇哈哈大王</span>
+                        <span class="anchor-room">778899</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="tag">Lv.9</span></td>
+                  <td><span class="is-live"><i></i>直播中</span></td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:40%"></i></span>
+                      <span class="bar-num">12/30</span>
+                    </div>
+                  </td>
+                  <td><span class="task-done">✓ 10/10</span></td>
+                  <td><span class="task-done">✓ 10/10</span></td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:20%"></i></span>
+                      <span class="bar-num">2/10</span>
+                    </div>
+                  </td>
+                  <td><span class="tag tag-processing">待做</span></td>
+                  <td><button class="btn-row" data-run="哇哈哈大王 的待做任务">执行</button></td>
+                </tr>
+                <tr>
+                  <td>
+                    <div class="anchor">
+                      <span class="avatar" style="background:#ae3ec9">河</span>
+                      <div class="anchor-text">
+                        <span class="anchor-name">星河入梦</span>
+                        <span class="anchor-room">556677</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td><span class="tag">Lv.11</span></td>
+                  <td><span class="offline">未播</span></td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:0%"></i></span>
+                      <span class="bar-num">0/30</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:0%"></i></span>
+                      <span class="bar-num">0/10</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:0%"></i></span>
+                      <span class="bar-num">0/10</span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="bar">
+                      <span class="bar-track"><i class="bar-fill" style="width:0%"></i></span>
+                      <span class="bar-num">0/10</span>
+                    </div>
+                  </td>
+                  <td><span class="tag tag-processing">待做</span></td>
+                  <td><button class="btn-row" data-run="星河入梦 的待做任务">执行</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 设置 ==================== -->
+      <section class="page" id="page-settings">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">任务配置</div>
+            <div class="card-extra">修改后立即生效并写入 settings.json</div>
+          </div>
+          <div class="card-body">
+            <div class="form-grid">
+              <div class="field">
+                <label>点赞间隔（秒，-1 关闭）</label>
+                <input class="input" value="2" />
+              </div>
+              <div class="field">
+                <label>弹幕间隔（秒）</label>
+                <input class="input" value="10" />
+              </div>
+              <div class="field">
+                <label>单轮弹幕条数（0 关闭）</label>
+                <input class="input" value="5" />
+              </div>
+              <div class="field">
+                <label>每日弹幕上限</label>
+                <input class="input" value="10" />
+              </div>
+              <div class="field">
+                <label>观看挂机</label>
+                <div class="switch-row"><span class="switch on"></span></div>
+              </div>
+              <div class="field">
+                <label>心跳间隔（秒）</label>
+                <input class="input" value="60" />
+              </div>
+              <div class="field">
+                <label>今日亲密度阈值（0 = 全做）</label>
+                <input class="input" value="0" />
+              </div>
+              <div class="field">
+                <label>状态刷新间隔（秒）</label>
+                <input class="input" value="120" />
+              </div>
+            </div>
+            <div class="form-stack">
+              <div class="field">
+                <label>弹幕触发时刻（HH:MM，逗号分隔）</label>
+                <input class="input" value="04:00, 10:00, 18:00" />
+              </div>
+              <div class="field">
+                <label>白名单（主播 uid，逗号分隔，空 = 全部执行）</label>
+                <input class="input" placeholder="例如 407149, 21452505" />
+              </div>
+              <div class="field">
+                <label>黑名单（主播 uid，逗号分隔）</label>
+                <input class="input" placeholder="留空则不屏蔽" />
+              </div>
+            </div>
+            <div class="form-actions">
+              <button class="btn btn-primary">保存更改</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">账号管理</div>
+            <button class="btn btn-primary btn-sm">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <line x1="12" y1="5" x2="12" y2="19"/>
+                <line x1="5" y1="12" x2="19" y2="12"/>
+              </svg>
+              添加账号
+            </button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th style="width: 180px">名称</th>
+                  <th>access_key</th>
+                  <th style="width: 120px">状态</th>
+                  <th style="width: 100px">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>飞小RAN</td>
+                  <td class="muted" style="font-family: var(--mono)">a1b2****9f0e</td>
+                  <td><span class="tag tag-success">运行中</span></td>
+                  <td><button class="btn-link-danger">删除</button></td>
+                </tr>
+                <tr>
+                  <td>小号备用</td>
+                  <td class="muted" style="font-family: var(--mono)">7c3d****2a1b</td>
+                  <td><span class="tag tag-success">运行中</span></td>
+                  <td><button class="btn-link-danger">删除</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 日志 ==================== -->
+      <section class="page" id="page-logs">
+        <div class="card">
+          <div class="card-head">
+            <div class="card-title">运行日志</div>
+            <div class="log-toolbar">
+              <input class="input input-sm" placeholder="搜索日志…" />
+              <select class="input input-sm">
+                <option>全部级别</option>
+                <option>INFO</option>
+                <option>WARNING</option>
+                <option>ERROR</option>
+              </select>
+              <button class="btn btn-sm">刷新</button>
+            </div>
+          </div>
+          <div class="card-body" style="padding-top: 8px; padding-bottom: 12px">
+            <div class="log-line">
+              <span class="log-time">12:00:01</span>
+              <span class="tag tag-processing">INFO</span>
+              <span class="log-msg">[飞小RAN] 建表完成：7 个牌子，待做 5 个房间</span>
+            </div>
+            <div class="log-line">
+              <span class="log-time">12:00:01</span>
+              <span class="tag tag-processing">INFO</span>
+              <span class="log-msg">[飞小RAN] 任务面板回填完成：7/7</span>
+            </div>
+            <div class="log-line">
+              <span class="log-time">12:00:02</span>
+              <span class="tag tag-processing">INFO</span>
+              <span class="log-msg">[小号备用] 建表完成：2 个牌子，待做 2 个房间</span>
+            </div>
+            <div class="log-line">
+              <span class="log-time">12:00:03</span>
+              <span class="tag tag-processing">INFO</span>
+              <span class="log-msg">启动轮询调度，间隔 120s；弹幕时刻 04:00 / 10:00 / 18:00</span>
+            </div>
+            <div class="log-line">
+              <span class="log-time">12:00:05</span>
+              <span class="tag tag-processing">INFO</span>
+              <span class="log-msg">[飞小RAN] 点赞任务开始：2 个房间各 300 次</span>
+            </div>
+            <div class="log-line">
+              <span class="log-time">12:00:05</span>
+              <span class="tag tag-processing">INFO</span>
+              <span class="log-msg">[飞小RAN] 心跳会话建立 room=407149 interval=60 rule=[3, 7, 2, 6, 8]</span>
+            </div>
+            <div class="log-line">
+              <span class="log-time">12:00:06</span>
+              <span class="tag tag-processing">INFO</span>
+              <span class="log-msg">[飞小RAN] 心跳会话建立 room=21452505 interval=60 rule=[3, 7, 2, 6, 8]</span>
+            </div>
+            <div class="log-line">
+              <span class="log-time">12:00:09</span>
+              <span class="tag tag-warning">WARNING</span>
+              <span class="log-msg">[飞小RAN] 点赞失败 room=407149: code=-509 超出限制，本轮跳过</span>
+            </div>
+            <div class="log-line">
+              <span class="log-time">12:00:10</span>
+              <span class="tag tag-processing">INFO</span>
+              <span class="log-msg">[小号备用] 心跳会话建立 room=778899 interval=60 rule=[3, 7, 2, 6, 8]</span>
+            </div>
+            <div class="log-line">
+              <span class="log-time">12:00:13</span>
+              <span class="tag tag-processing">INFO</span>
+              <span class="log-msg">[飞小RAN] 心跳会话建立 room=5201314 interval=60 rule=[3, 7, 2, 6, 8]</span>
+            </div>
+            <div class="log-line">
+              <span class="log-time">12:01:05</span>
+              <span class="tag tag-processing">INFO</span>
+              <span class="log-msg">[飞小RAN] 心跳上报 room=407149 watch_time=60 累计 60s</span>
+            </div>
+            <div class="log-line">
+              <span class="log-time">12:01:06</span>
+              <span class="tag tag-processing">INFO</span>
+              <span class="log-msg">[飞小RAN] 心跳上报 room=21452505 watch_time=60 累计 60s</span>
+            </div>
+            <div class="log-line">
+              <span class="log-time">12:02:05</span>
+              <span class="tag tag-processing">INFO</span>
+              <span class="log-msg">[飞小RAN] 心跳上报 room=407149 watch_time=60 累计 120s</span>
+            </div>
+            <div class="log-line">
+              <span class="log-time">12:02:06</span>
+              <span class="tag tag-warning">WARNING</span>
+              <span class="log-msg">[飞小RAN] 心跳风控终止 room=21452505: code=1012001</span>
+            </div>
+            <div class="log-line">
+              <span class="log-time">12:03:45</span>
+              <span class="tag tag-processing">INFO</span>
+              <span class="log-msg">[飞小RAN] 本轮刷新完成：待做 5 个房间</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="toast"></div>
+
+<script>
+  const menuItems = document.querySelectorAll(".menu-item");
+  const pages = document.querySelectorAll(".page");
+  const pageTitle = document.querySelector(".page-title");
+
+  function switchPage(pageKey, title) {
+    menuItems.forEach((el) => el.classList.toggle("active", el.dataset.page === pageKey));
+    pages.forEach((page) => page.classList.toggle("active", page.id === "page-" + pageKey));
+    pageTitle.textContent = title;
+    document.querySelector(".content").scrollTop = 0;
+  }
+
+  menuItems.forEach((item) => {
+    item.addEventListener("click", () => switchPage(item.dataset.page, item.dataset.title));
+  });
+
+  document.querySelectorAll("[data-goto]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const target = document.querySelector(`.menu-item[data-page="${el.dataset.goto}"]`);
+      if (target) switchPage(target.dataset.page, target.dataset.title);
+    });
+  });
+
+  let toastTimer;
+  function showToast(text) {
+    const el = document.querySelector(".toast");
+    el.textContent = text;
+    el.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
+  }
+
+  document.querySelectorAll("[data-run]").forEach((btn) => {
+    btn.addEventListener("click", () => showToast(`预览：已触发 ${btn.dataset.run}`));
+  });
+</script>
+</body>
+</html>

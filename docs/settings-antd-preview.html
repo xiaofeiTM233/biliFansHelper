@@ -1,0 +1,1522 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>设置 · 粉丝团任务助手（antd 规范预览）</title>
+<style>
+/* antd v5 darkAlgorithm 全局令牌 */
+:root {
+  color-scheme: dark;
+  --primary: #1668dc;
+  --primary-hover: #3c89e8;
+  --primary-active: #1554ad;
+  --primary-bg: #111a2c;
+  --primary-border: #15325b;
+  --success: #49aa19;
+  --success-bg: #162312;
+  --success-border: #274916;
+  --warning: #d89614;
+  --warning-bg: #2b2111;
+  --warning-border: #594214;
+  --error: #dc4446;
+  --error-hover: #e86e6b;
+  --error-bg: #2c1618;
+  --error-border: #5c2223;
+  --text: rgba(255, 255, 255, 0.85);
+  --text-2: rgba(255, 255, 255, 0.65);
+  --text-3: rgba(255, 255, 255, 0.45);
+  --text-4: rgba(255, 255, 255, 0.25);
+  --border: #424242;
+  --split: #303030;
+  --fill: rgba(255, 255, 255, 0.18);
+  --fill-2: rgba(255, 255, 255, 0.12);
+  --fill-3: rgba(255, 255, 255, 0.08);
+  --fill-4: rgba(255, 255, 255, 0.04);
+  --container: #141414;
+  --elevated: #1f1f1f;
+  --body-bg: #0a0a0a;
+  --table-head: #1d1d1d;
+  --radius: 6px;
+  --radius-lg: 8px;
+  --radius-sm: 4px;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --shadow-2: 0 6px 16px 0 rgba(0, 0, 0, 0.32), 0 3px 6px -4px rgba(0, 0, 0, 0.48), 0 9px 28px 8px rgba(0, 0, 0, 0.2);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font: 14px/1.5714 var(--font);
+  color: var(--text);
+  background: var(--body-bg);
+  -webkit-font-smoothing: antialiased;
+}
+[hidden] { display: none !important; }
+button { font-family: inherit; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--split); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--border); }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ===== Layout：与应用 shell 一致的深色控制台 ===== */
+.layout { display: flex; height: 100vh; overflow: hidden; }
+.sider {
+  width: 200px; flex-shrink: 0; display: flex; flex-direction: column;
+  background: var(--container); border-right: 1px solid var(--split);
+  transition: width 0.2s;
+}
+.layout.collapsed .sider { width: 80px; }
+.logo { height: 64px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 0 16px; overflow: hidden; }
+.layout.collapsed .logo { justify-content: center; padding: 0; }
+.logo-badge {
+  width: 28px; height: 28px; border-radius: 8px; background: var(--primary); color: #fff;
+  display: grid; place-items: center; flex-shrink: 0;
+}
+.logo-name { font-size: 16px; font-weight: 600; white-space: nowrap; }
+.layout.collapsed .logo-name { display: none; }
+.menu { flex: 1; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+.menu-item {
+  height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 12px;
+  border-radius: 8px; color: var(--text-2); cursor: pointer; white-space: nowrap;
+  transition: color 0.2s, background 0.2s;
+}
+.menu-item:hover { color: var(--text); }
+.menu-item.active { background: var(--primary); color: #fff; }
+.layout.collapsed .menu-item { justify-content: center; padding: 0; }
+.layout.collapsed .menu-item .menu-label { display: none; }
+.sider-trigger {
+  height: 48px; flex-shrink: 0; display: flex; align-items: center; gap: 10px;
+  padding: 0 16px; border-top: 1px solid var(--split); background: var(--elevated);
+  color: var(--text-2); cursor: pointer; white-space: nowrap;
+}
+.sider-trigger:hover { color: var(--text); }
+.layout.collapsed .sider-trigger { justify-content: center; padding: 0; }
+.layout.collapsed .sider-trigger .menu-label { display: none; }
+.layout.collapsed .sider-trigger svg { transform: rotate(180deg); }
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.header {
+  height: 64px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 24px; background: var(--container); border-bottom: 1px solid var(--split);
+}
+.header-title { font-size: 15px; font-weight: 600; }
+.header-right { display: inline-flex; align-items: center; gap: 12px; }
+.header-note { font-size: 12px; color: var(--text-3); }
+.content { flex: 1; overflow-y: auto; padding: 16px 24px; }
+.page { max-width: 1200px; margin: 0 auto; }
+
+/* ===== 页头：标题 + 保存状态与操作 ===== */
+.page-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  margin-bottom: 12px;
+}
+.page-head h1 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 600; }
+.page-head .page-desc { margin: 4px 0 0; font-size: 14px; color: var(--text-3); }
+.page-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding-top: 2px; }
+
+/* ===== 网格排版：上排三任务并列，下排策略 + 账号 ===== */
+.sections { display: flex; flex-direction: column; gap: 8px; }
+.grid-top { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: stretch; }
+.grid-bottom { display: grid; grid-template-columns: 440px 1fr; gap: 12px; align-items: stretch; }
+
+.card { background: var(--container); border: 1px solid var(--split); border-radius: var(--radius-lg); display: flex; flex-direction: column; }
+.card-head {
+  min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 8px 20px; border-bottom: 1px solid var(--split); flex-shrink: 0;
+}
+.card-title { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; }
+.card-title svg { color: var(--text-3); flex-shrink: 0; }
+.card-extra { font-size: 12px; color: var(--text-3); display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.card-body { padding: 4px 20px; flex: 1; }
+.card-body.flush { padding: 0; display: flex; flex-direction: column; }
+
+/* 设置行：左标签+说明，右控件，分隔线收尾 */
+.row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 7px 0; border-bottom: 1px solid var(--split);
+}
+.row:last-child { border-bottom: none; }
+.row-label { flex: 0 0 110px; min-width: 0; }
+.row-label .label { font-size: 14px; line-height: 22px; color: var(--text); }
+.row-label .desc { font-size: 12px; line-height: 16px; color: var(--text-3); }
+.row-control { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.row.disabled .row-control { opacity: 0.4; pointer-events: none; }
+.row.disabled .row-label .label { color: var(--text-3); }
+
+/* ===== 基础控件 ===== */
+.btn {
+  height: 32px; padding: 0 15px; border-radius: var(--radius); font-size: 14px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: var(--container); border: 1px solid var(--border); color: var(--text);
+  cursor: pointer; transition: all 0.2s; white-space: nowrap;
+}
+.btn:hover { color: var(--primary-hover); border-color: var(--primary-hover); }
+.btn:active { color: var(--primary-active); border-color: var(--primary-active); }
+.btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.04); }
+.btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); color: #fff; }
+.btn-primary:active { background: var(--primary-active); border-color: var(--primary-active); }
+.btn-danger { background: var(--error); border-color: var(--error); color: #fff; }
+.btn-danger:hover { background: var(--error-hover); border-color: var(--error-hover); color: #fff; }
+.btn-sm { height: 24px; padding: 0 8px; font-size: 14px; border-radius: var(--radius-sm); }
+.btn-link {
+  height: 24px; padding: 0 4px; border: none; background: transparent;
+  color: var(--primary-hover); cursor: pointer; font-size: 14px;
+  display: inline-flex; align-items: center; gap: 4px; transition: color 0.2s;
+}
+.btn-link:hover { color: var(--primary-hover); opacity: 0.8; }
+.btn-link.danger { color: var(--error); }
+.btn-link.danger:hover { color: var(--error-hover); }
+.btn-link:disabled, .btn:disabled { cursor: not-allowed; opacity: 1; }
+.btn:disabled { background: var(--table-head); border-color: var(--border); color: var(--text-4); }
+.btn-primary:disabled { background: var(--fill-3); border-color: var(--border); color: var(--text-4); }
+.btn-link:disabled { color: var(--text-4); }
+.btn .spinner {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.3); border-top-color: #fff;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.tag {
+  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 5px;
+  font-size: 12px; line-height: 20px; border-radius: var(--radius-sm);
+  background: var(--fill-4); border: 1px solid var(--border); color: var(--text);
+  white-space: nowrap;
+}
+.tag-success { background: var(--success-bg); border-color: var(--success-border); color: var(--success); }
+.tag-warning { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning); }
+.tag-processing { background: var(--primary-bg); border-color: var(--primary-border); color: var(--primary-hover); }
+.tag-close {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 14px; height: 14px; margin-left: 2px; border: none; background: transparent;
+  color: var(--text-3); cursor: pointer; border-radius: 2px; padding: 0;
+}
+.tag-close:hover { color: var(--text); background: var(--fill-2); }
+.tag-add {
+  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 6px;
+  font-size: 12px; border-radius: var(--radius-sm); background: transparent;
+  border: 1px dashed var(--border); color: var(--text-2); cursor: pointer; transition: all 0.2s;
+  white-space: nowrap;
+}
+.tag-add:hover { color: var(--primary-hover); border-color: var(--primary-hover); }
+.tag-add.icon { width: 22px; padding: 0; justify-content: center; }
+.tag-list { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+
+.seg { display: inline-flex; padding: 2px; background: var(--fill-3); border-radius: var(--radius); }
+.seg span {
+  padding: 0 10px; height: 28px; display: inline-flex; align-items: center;
+  border-radius: var(--radius-sm); font-size: 14px; color: var(--text-2);
+  cursor: pointer; transition: color 0.2s; user-select: none; white-space: nowrap;
+}
+.seg span:hover { color: var(--text); }
+.seg span.on {
+  background: var(--elevated); color: var(--text);
+  box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.4), 0 1px 4px -1px rgba(0, 0, 0, 0.5), 0 0 1px rgba(0, 0, 0, 0.5);
+}
+
+.switch {
+  position: relative; width: 44px; height: 22px; border-radius: 11px; flex-shrink: 0;
+  background: var(--text-4); border: none; cursor: pointer; transition: background 0.2s; padding: 0;
+}
+.switch::after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px;
+  border-radius: 50%; background: #fff; transition: left 0.2s;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+.switch.on { background: var(--primary); }
+.switch.on::after { left: 24px; }
+.switch.sm { width: 28px; height: 16px; border-radius: 8px; }
+.switch.sm::after { width: 12px; height: 12px; }
+.switch.sm.on::after { left: 14px; }
+.switch:disabled { opacity: 0.4; cursor: not-allowed; }
+.switch-group { display: inline-flex; align-items: center; gap: 12px; }
+.switch-item { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--text-2); }
+
+.num {
+  display: inline-flex; align-items: stretch; height: 32px;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--container); transition: border-color 0.2s, box-shadow 0.2s;
+}
+.num:hover { border-color: var(--primary-hover); }
+.num:focus-within { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(22, 104, 220, 0.25); }
+.num input {
+  width: 52px; border: none; background: transparent; color: var(--text);
+  font-size: 14px; padding: 0 8px; outline: none; border-radius: var(--radius) 0 0 var(--radius);
+  -moz-appearance: textfield;
+}
+.num input::-webkit-outer-spin-button, .num input::-webkit-inner-spin-button { -webkit-appearance: none; }
+.num .steps { display: flex; flex-direction: column; width: 22px; border-left: 1px solid var(--border); }
+.num .steps button {
+  flex: 1; border: none; background: transparent; color: var(--text-3); cursor: pointer;
+  display: grid; place-items: center; padding: 0; transition: color 0.2s;
+}
+.num .steps button:first-child { border-bottom: 1px solid var(--border); border-radius: 0 var(--radius) 0 0; }
+.num .steps button:last-child { border-radius: 0 0 var(--radius) 0; }
+.num .steps button:hover { color: var(--primary-hover); }
+.num .steps button:disabled { color: var(--text-4); cursor: not-allowed; }
+.num .addon {
+  display: inline-flex; align-items: center; padding: 0 8px;
+  background: var(--table-head); border-left: 1px solid var(--border);
+  color: var(--text-2); font-size: 14px; border-radius: 0 var(--radius) var(--radius) 0;
+}
+
+.time-input {
+  height: 32px; width: 120px; padding: 0 8px; font-size: 14px; font-family: inherit;
+  background: var(--container); border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text); outline: none; transition: border-color 0.2s, box-shadow 0.2s;
+}
+.time-input:hover { border-color: var(--primary-hover); }
+.time-input:focus { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(22, 104, 220, 0.25); }
+.time-input::-webkit-calendar-picker-indicator { opacity: 0.55; cursor: pointer; }
+
+.slider-wrap { display: inline-flex; align-items: center; gap: 12px; }
+input[type="range"].slider {
+  -webkit-appearance: none; appearance: none; width: 100px; height: 4px; border-radius: 2px;
+  background: var(--fill-2); outline: none; cursor: pointer;
+}
+input[type="range"].slider::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--elevated); border: 2px solid var(--primary); cursor: pointer;
+  transition: transform 0.2s; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+}
+input[type="range"].slider::-webkit-slider-thumb:hover { transform: scale(1.15); }
+input[type="range"].slider::-moz-range-thumb {
+  width: 10px; height: 10px; border-radius: 50%;
+  background: var(--elevated); border: 2px solid var(--primary); cursor: pointer;
+}
+
+.summary-value { font-size: 14px; color: var(--text-2); white-space: nowrap; }
+
+/* ===== 表格 ===== */
+.table-wrap { overflow-x: auto; flex: 1; }
+table.tbl { width: 100%; border-collapse: collapse; }
+.tbl th {
+  background: var(--table-head); text-align: left; font-size: 14px; font-weight: 600;
+  color: var(--text); padding: 10px 12px; border-bottom: 1px solid var(--split); white-space: nowrap;
+}
+.tbl td { padding: 12px; border-bottom: 1px solid var(--split); font-size: 14px; vertical-align: middle; }
+.tbl tbody tr:last-child td { border-bottom: none; }
+.tbl tbody tr { transition: background 0.2s; }
+.tbl tbody tr:hover { background: var(--table-head); }
+.account-cell { display: flex; align-items: center; gap: 10px; }
+.avatar {
+  width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 12px; font-weight: 600; flex-shrink: 0;
+  background: var(--primary); color: #fff;
+}
+.avatar.off { background: var(--fill-2); color: var(--text-2); }
+.account-name { font-weight: 600; line-height: 20px; }
+.account-uid { font-size: 12px; color: var(--text-3); line-height: 18px; }
+.key-cell { display: inline-flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 13px; color: var(--text-2); }
+.key-edit {
+  border: none; background: transparent; color: var(--text-3); cursor: pointer;
+  display: inline-flex; padding: 2px; border-radius: 4px;
+}
+.key-edit:hover { color: var(--primary-hover); background: var(--fill-3); }
+.key-input {
+  height: 24px; width: 180px; padding: 0 8px; font-size: 13px; font-family: var(--mono);
+  background: var(--container); border: 1px solid var(--primary); border-radius: var(--radius-sm);
+  color: var(--text); outline: none; box-shadow: 0 0 0 2px rgba(22, 104, 220, 0.25);
+}
+.table-note { padding: 10px 20px; border-top: 1px solid var(--split); font-size: 12px; color: var(--text-3); flex-shrink: 0; }
+
+/* ===== 弹窗 ===== */
+.modal-mask {
+  position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.45);
+  display: flex; align-items: flex-start; justify-content: center; padding: 80px 16px 16px;
+}
+.modal {
+  width: 520px; max-width: 100%; max-height: calc(100vh - 120px); overflow-y: auto;
+  background: var(--elevated); border-radius: var(--radius-lg); box-shadow: var(--shadow-2);
+  animation: modal-in 0.18s ease-out;
+}
+@keyframes modal-in { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: none; } }
+.modal-head { position: relative; padding: 20px 24px 0; }
+.modal-title { font-size: 16px; font-weight: 600; }
+.modal-close {
+  position: absolute; top: 16px; right: 16px; width: 28px; height: 28px;
+  border: none; background: transparent; color: var(--text-3); cursor: pointer;
+  display: grid; place-items: center; border-radius: var(--radius-sm);
+}
+.modal-close:hover { color: var(--text); background: var(--fill-3); }
+.modal-body { padding: 16px 24px 8px; }
+.modal-foot { padding: 12px 24px 20px; display: flex; justify-content: flex-end; gap: 8px; }
+.m-field { margin-bottom: 16px; }
+.m-label { font-size: 14px; margin-bottom: 6px; }
+.m-desc { font-size: 12px; color: var(--text-3); margin-top: 6px; }
+.m-input {
+  width: 100%; height: 32px; padding: 0 11px; font-size: 14px; font-family: inherit;
+  background: var(--container); border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text); outline: none; transition: border-color 0.2s, box-shadow 0.2s;
+}
+.m-input:hover { border-color: var(--primary-hover); }
+.m-input:focus { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(22, 104, 220, 0.25); }
+.m-range { display: flex; align-items: center; gap: 8px; }
+.m-range .sep { color: var(--text-3); }
+.picker-list { max-height: 280px; overflow-y: auto; border: 1px solid var(--split); border-radius: var(--radius); margin-top: 10px; }
+.picker-item {
+  display: flex; align-items: center; gap: 10px; padding: 9px 12px;
+  border-bottom: 1px solid var(--split); cursor: pointer; transition: background 0.2s;
+}
+.picker-item:last-child { border-bottom: none; }
+.picker-item:hover { background: var(--fill-4); }
+.picker-item .p-name { font-size: 14px; }
+.picker-item .p-uid { font-size: 12px; color: var(--text-3); margin-left: auto; font-family: var(--mono); }
+.checkbox {
+  width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--border);
+  display: grid; place-items: center; flex-shrink: 0; transition: all 0.2s; background: transparent;
+}
+.picker-item.checked .checkbox { background: var(--primary); border-color: var(--primary); }
+.checkbox svg { opacity: 0; }
+.picker-item.checked .checkbox svg { opacity: 1; }
+.picker-item.disabled { opacity: 0.4; pointer-events: none; }
+
+/* ===== 气泡确认 ===== */
+.popconfirm {
+  position: fixed; z-index: 110; width: 280px; padding: 12px 16px;
+  background: var(--elevated); border-radius: var(--radius-lg); box-shadow: var(--shadow-2);
+}
+.popconfirm::before {
+  content: ""; position: absolute; top: -5px; right: 24px; width: 10px; height: 10px;
+  background: var(--elevated); transform: rotate(45deg);
+}
+.pc-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+.pc-title svg { color: var(--warning); flex-shrink: 0; }
+.pc-desc { font-size: 14px; color: var(--text-2); margin: 6px 0 12px; }
+.pc-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ===== 全局提示 ===== */
+.messages { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); z-index: 200; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.message {
+  display: inline-flex; align-items: center; gap: 8px; padding: 9px 12px;
+  background: var(--elevated); border-radius: var(--radius-lg); box-shadow: var(--shadow-2);
+  font-size: 14px; animation: msg-in 0.2s ease-out;
+}
+@keyframes msg-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+.message.out { opacity: 0; transform: translateY(-8px); transition: all 0.2s; }
+.message svg { flex-shrink: 0; }
+
+.preview-note {
+  position: fixed; right: 16px; bottom: 16px; z-index: 50;
+  font-size: 12px; color: var(--text-3); padding: 4px 10px;
+  background: var(--container); border: 1px solid var(--split); border-radius: var(--radius-sm);
+}
+
+@media (max-width: 1100px) {
+  .grid-top { grid-template-columns: 1fr; }
+  .grid-bottom { grid-template-columns: 1fr; }
+}
+@media (max-width: 900px) {
+  .sider { display: none; }
+  .content { padding: 16px; }
+}
+@media (max-width: 640px) {
+  .row { flex-direction: column; align-items: stretch; gap: 6px; }
+  .row-label { flex-basis: auto; }
+  .row-control { justify-content: flex-start; }
+  .page-head { flex-direction: column; }
+}
+</style>
+</head>
+<body>
+<div class="layout" id="layout">
+  <aside class="sider">
+    <div class="logo">
+      <span class="logo-badge">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.8-5.4 2.8 1-6L3.3 9.4l6-.9z"/></svg>
+      </span>
+      <span class="logo-name">粉丝团任务助手</span>
+    </div>
+    <nav class="menu">
+      <div class="menu-item" data-nav="dashboard">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg>
+        <span class="menu-label">仪表盘</span>
+      </div>
+      <div class="menu-item" data-nav="tasks">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h6"/></svg>
+        <span class="menu-label">任务面板</span>
+      </div>
+      <div class="menu-item active" data-nav="settings">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span class="menu-label">设置</span>
+      </div>
+    </nav>
+    <div class="sider-trigger" id="siderTrigger">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      <span class="menu-label">收起菜单</span>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="header">
+      <span class="header-title">设置</span>
+      <span class="header-right">
+        <span class="tag tag-success">● 服务正常</span>
+        <span class="header-note">自动刷新已开启</span>
+      </span>
+    </header>
+
+    <main class="content" id="content">
+      <div class="page">
+        <div class="page-head" id="pageHead">
+          <div>
+            <h1>设置</h1>
+            <p class="page-desc">管理任务触发、执行参数与账号，保存后于下一轮任务生效</p>
+          </div>
+          <div class="page-actions">
+            <span class="tag tag-success" id="saveState">已保存</span>
+            <button class="btn" id="discardBtn" disabled>放弃更改</button>
+            <button class="btn btn-primary" id="saveBtn" disabled>保存更改</button>
+          </div>
+        </div>
+
+        <div class="sections" id="sections">
+          <div class="grid-top">
+
+            <!-- 弹幕任务 -->
+            <section class="card" id="sec-danmaku">
+              <div class="card-head">
+                <div class="card-title">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+                  弹幕任务
+                </div>
+                <div class="card-extra">仅未开播房间</div>
+              </div>
+              <div class="card-body">
+                <div class="row" data-field="danmaku_mode">
+                  <div class="row-label">
+                    <div class="label">触发方式</div>
+                    <div class="desc" data-mode-desc="danmaku">每天按时刻自动执行</div>
+                  </div>
+                  <div class="row-control">
+                    <div class="seg" data-name="danmaku_mode">
+                      <span data-value="manual">手动</span><span data-value="auto">自动</span><span data-value="scheduled" class="on">定时</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="row" data-field="danmaku_times" data-times="danmaku">
+                  <div class="row-label">
+                    <div class="label">执行时刻</div>
+                    <div class="desc" title="定时模式下，每天按这些时刻自动执行，可添加多个">每天到点执行</div>
+                  </div>
+                  <div class="row-control">
+                    <span class="tag-list" data-tags="danmaku_times">
+                      <span class="tag">04:00<button class="tag-close" aria-label="移除 04:00"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button></span>
+                      <span class="tag">10:00<button class="tag-close" aria-label="移除 10:00"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button></span>
+                      <span class="tag">18:00<button class="tag-close" aria-label="移除 18:00"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button></span>
+                      <button class="tag-add icon" data-add-time="danmaku_times" title="添加时刻" aria-label="添加时刻"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+                    </span>
+                  </div>
+                </div>
+                <div class="row" data-field="danmaku_cd">
+                  <div class="row-label">
+                    <div class="label">发送间隔</div>
+                    <div class="desc">同一房间两条之间</div>
+                  </div>
+                  <div class="row-control">
+                    <span class="num" data-min="0" data-max="3600" data-step="1">
+                      <input type="text" inputmode="numeric" value="10" aria-label="发送间隔" />
+                      <span class="steps"><button class="step-up" aria-label="增加"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button><button class="step-down" aria-label="减少"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></span>
+                      <span class="addon">秒</span>
+                    </span>
+                  </div>
+                </div>
+                <div class="row" data-field="danmaku_count">
+                  <div class="row-label">
+                    <div class="label">单轮条数</div>
+                    <div class="desc" title="每轮每个房间发送的条数，0 为关闭">每轮每房间发送</div>
+                  </div>
+                  <div class="row-control">
+                    <span class="num" data-min="0" data-max="20" data-step="1">
+                      <input type="text" inputmode="numeric" value="5" aria-label="单轮条数" />
+                      <span class="steps"><button class="step-up" aria-label="增加"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button><button class="step-down" aria-label="减少"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></span>
+                      <span class="addon">条</span>
+                    </span>
+                  </div>
+                </div>
+                <div class="row" data-field="danmaku_total">
+                  <div class="row-label">
+                    <div class="label">每日上限</div>
+                    <div class="desc" title="每个房间每天发送上限，与任务面板上限取小，0 为关闭">与面板上限取小</div>
+                  </div>
+                  <div class="row-control">
+                    <span class="num" data-min="0" data-max="100" data-step="1">
+                      <input type="text" inputmode="numeric" value="10" aria-label="每日上限" />
+                      <span class="steps"><button class="step-up" aria-label="增加"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button><button class="step-down" aria-label="减少"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></span>
+                      <span class="addon">条</span>
+                    </span>
+                  </div>
+                </div>
+                <div class="row" data-field="danmaku_content">
+                  <div class="row-label">
+                    <div class="label">弹幕内容</div>
+                    <div class="desc" title="从文字弹幕与粉丝团表情中随机取用一条">文字与表情随机</div>
+                  </div>
+                  <div class="row-control">
+                    <span class="summary-value" id="danmakuSummary">文字 2 条 · 表情 1–10</span>
+                    <button class="btn btn-sm" data-open="danmakuModal">编辑</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 点赞任务 -->
+            <section class="card" id="sec-like">
+              <div class="card-head">
+                <div class="card-title">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10v12"/><path d="M15 5.88L14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88z"/></svg>
+                  点赞任务
+                </div>
+                <div class="card-extra">仅开播房间</div>
+              </div>
+              <div class="card-body">
+                <div class="row" data-field="like_mode">
+                  <div class="row-label">
+                    <div class="label">触发方式</div>
+                    <div class="desc" data-mode-desc="like">每轮轮询自动执行</div>
+                  </div>
+                  <div class="row-control">
+                    <div class="seg" data-name="like_mode">
+                      <span data-value="manual">手动</span><span data-value="auto" class="on">自动</span><span data-value="scheduled">定时</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="row" data-field="like_times" data-times="like" hidden>
+                  <div class="row-label">
+                    <div class="label">执行时刻</div>
+                    <div class="desc" title="定时模式下，每天按这些时刻自动执行，可添加多个">每天到点执行</div>
+                  </div>
+                  <div class="row-control">
+                    <span class="tag-list" data-tags="like_times">
+                      <button class="tag-add icon" data-add-time="like_times" title="添加时刻" aria-label="添加时刻"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+                    </span>
+                  </div>
+                </div>
+                <div class="row" data-field="like_enabled">
+                  <div class="row-label">
+                    <div class="label">启用点赞</div>
+                    <div class="desc">关闭后跳过点赞</div>
+                  </div>
+                  <div class="row-control">
+                    <button class="switch on" data-switch="like_enabled" role="switch" aria-checked="true" aria-label="启用点赞"></button>
+                  </div>
+                </div>
+                <div class="row" data-field="like_rounds" data-like-param>
+                  <div class="row-label">
+                    <div class="label">点赞轮数</div>
+                    <div class="desc" title="每个房间每天上报的轮数，每轮固定 300 次点赞">每轮 300 次点赞</div>
+                  </div>
+                  <div class="row-control">
+                    <span class="num" data-min="1" data-max="20" data-step="1">
+                      <input type="text" inputmode="numeric" value="3" aria-label="点赞轮数" />
+                      <span class="steps"><button class="step-up" aria-label="增加"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button><button class="step-down" aria-label="减少"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></span>
+                      <span class="addon">轮</span>
+                    </span>
+                  </div>
+                </div>
+                <div class="row" data-field="like_cd" data-like-param>
+                  <div class="row-label">
+                    <div class="label">点赞间隔</div>
+                    <div class="desc">同一房间两轮之间</div>
+                  </div>
+                  <div class="row-control">
+                    <span class="num" data-min="0" data-max="3600" data-step="1">
+                      <input type="text" inputmode="numeric" value="2" aria-label="点赞间隔" />
+                      <span class="steps"><button class="step-up" aria-label="增加"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button><button class="step-down" aria-label="减少"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></span>
+                      <span class="addon">秒</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 观看任务 -->
+            <section class="card" id="sec-watch">
+              <div class="card-head">
+                <div class="card-title">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M10 8l6 4-6 4V8z"/></svg>
+                  观看任务
+                </div>
+                <div class="card-extra">单线程顺序观看</div>
+              </div>
+              <div class="card-body">
+                <div class="row" data-field="watch_mode">
+                  <div class="row-label">
+                    <div class="label">触发方式</div>
+                    <div class="desc" data-mode-desc="watch">每轮轮询自动执行</div>
+                  </div>
+                  <div class="row-control">
+                    <div class="seg" data-name="watch_mode">
+                      <span data-value="manual">手动</span><span data-value="auto" class="on">自动</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="row" data-field="watchinglive_cd">
+                  <div class="row-label">
+                    <div class="label">心跳间隔</div>
+                    <div class="desc">观看时上报心跳</div>
+                  </div>
+                  <div class="row-control">
+                    <span class="num" data-min="0" data-max="3600" data-step="5">
+                      <input type="text" inputmode="numeric" value="60" aria-label="心跳间隔" />
+                      <span class="steps"><button class="step-up" aria-label="增加"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button><button class="step-down" aria-label="减少"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></span>
+                      <span class="addon">秒</span>
+                    </span>
+                  </div>
+                </div>
+                <div class="row" data-field="watch_order_start">
+                  <div class="row-label">
+                    <div class="label">开始时间</div>
+                    <div class="desc" title="每天从该时刻开始按顺序观看，留空则不启用观看顺序">留空不启用顺序</div>
+                  </div>
+                  <div class="row-control">
+                    <input type="time" class="time-input" id="watchStart" value="03:00" aria-label="观看开始时间" />
+                  </div>
+                </div>
+                <div class="row" data-field="watch_order_autofill">
+                  <div class="row-label">
+                    <div class="label">自动补位</div>
+                    <div class="desc">按亲密度补满空位</div>
+                  </div>
+                  <div class="row-control">
+                    <button class="switch on" data-switch="watch_order_autofill" role="switch" aria-checked="true" aria-label="自动补位"></button>
+                  </div>
+                </div>
+                <div class="row" data-field="watch_order_rooms">
+                  <div class="row-label">
+                    <div class="label">观看房间</div>
+                    <div class="desc" title="按列表顺序观看，可排数量受开始时间限制">每房间 150 分钟</div>
+                  </div>
+                  <div class="row-control">
+                    <span class="summary-value" data-summary="watch_order_rooms">3 个房间</span>
+                    <button class="btn btn-sm" data-edit-list="watch_order_rooms">编辑</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div class="grid-bottom">
+
+            <!-- 全局策略 -->
+            <section class="card" id="sec-global">
+              <div class="card-head">
+                <div class="card-title">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3"/><path d="M1 14h6M9 8h6M17 16h6"/></svg>
+                  全局策略
+                </div>
+                <div class="card-extra">对所有账号生效</div>
+              </div>
+              <div class="card-body">
+                <div class="row" data-field="min_intimacy_threshold">
+                  <div class="row-label">
+                    <div class="label">亲密度阈值</div>
+                    <div class="desc" title="今日亲密度达到该值的牌子跳过任务，0 为不限制">达标跳过，0 不限</div>
+                  </div>
+                  <div class="row-control">
+                    <span class="slider-wrap">
+                      <input type="range" class="slider" id="thresholdSlider" min="0" max="30" value="0" aria-label="今日亲密度阈值滑块" />
+                      <span class="num" data-min="0" data-max="9999" data-step="1">
+                        <input type="text" inputmode="numeric" value="0" id="thresholdNum" aria-label="今日亲密度阈值" />
+                        <span class="steps"><button class="step-up" aria-label="增加"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button><button class="step-down" aria-label="减少"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></span>
+                        <span class="addon">点</span>
+                      </span>
+                    </span>
+                  </div>
+                </div>
+                <div class="row" data-field="storage_full">
+                  <div class="row-label">
+                    <div class="label">储满仍执行</div>
+                    <div class="desc" title="今日免费亲密度储满后，仍执行开启的任务类型">储满后仍执行的任务</div>
+                  </div>
+                  <div class="row-control">
+                    <span class="switch-group">
+                      <span class="switch-item"><button class="switch on" data-switch="storage_full_danmaku" role="switch" aria-checked="true" aria-label="储满仍发弹幕"></button>弹幕</span>
+                      <span class="switch-item"><button class="switch" data-switch="storage_full_like" role="switch" aria-checked="false" aria-label="储满仍点赞"></button>点赞</span>
+                      <span class="switch-item"><button class="switch" data-switch="storage_full_watch" role="switch" aria-checked="false" aria-label="储满仍观看"></button>观看</span>
+                    </span>
+                  </div>
+                </div>
+                <div class="row" data-field="whitelist">
+                  <div class="row-label">
+                    <div class="label">白名单</div>
+                    <div class="desc">非空时仅处理名单内</div>
+                  </div>
+                  <div class="row-control">
+                    <span class="summary-value" data-summary="whitelist">未设置，处理全部</span>
+                    <button class="btn btn-sm" data-edit-list="whitelist">编辑</button>
+                  </div>
+                </div>
+                <div class="row" data-field="blacklist">
+                  <div class="row-label">
+                    <div class="label">黑名单</div>
+                    <div class="desc">名单内一律跳过</div>
+                  </div>
+                  <div class="row-control">
+                    <span class="summary-value" data-summary="blacklist">未设置</span>
+                    <button class="btn btn-sm" data-edit-list="blacklist">编辑</button>
+                  </div>
+                </div>
+                <div class="row" data-field="interval">
+                  <div class="row-label">
+                    <div class="label">轮询间隔</div>
+                    <div class="desc" title="主循环检查自动与定时任务的间隔，最小 10 秒">主循环检查间隔</div>
+                  </div>
+                  <div class="row-control">
+                    <div class="seg" data-name="interval">
+                      <span data-value="60">60 秒</span><span data-value="120" class="on">120 秒</span><span data-value="300">300 秒</span><span data-value="custom">自定义</span>
+                    </div>
+                    <span class="num" data-min="10" data-max="3600" data-step="10" id="intervalCustom" hidden>
+                      <input type="text" inputmode="numeric" value="120" aria-label="自定义轮询间隔" />
+                      <span class="steps"><button class="step-up" aria-label="增加"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button><button class="step-down" aria-label="减少"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></span>
+                      <span class="addon">秒</span>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 账号管理 -->
+            <section class="card" id="sec-accounts">
+              <div class="card-head">
+                <div class="card-title">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                  账号管理
+                </div>
+                <div class="card-extra">
+                  <button class="btn btn-sm" data-act="add-account"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>添加账号</button>
+                </div>
+              </div>
+              <div class="card-body flush">
+                <div class="table-wrap">
+                  <table class="tbl">
+                    <thead>
+                      <tr>
+                        <th>账号</th>
+                        <th>access_key</th>
+                        <th>粉丝牌</th>
+                        <th>单独配置</th>
+                        <th>启用</th>
+                        <th>操作</th>
+                      </tr>
+                    </thead>
+                    <tbody id="accountBody">
+                      <tr data-uid="12345678">
+                        <td>
+                          <span class="account-cell">
+                            <span class="avatar">月</span>
+                            <span><span class="account-name">月见_夜</span><br /><span class="account-uid">uid 12345678</span></span>
+                          </span>
+                        </td>
+                        <td><span class="key-cell"><span class="key-text">********abcd</span><button class="key-edit" data-act="edit-key" aria-label="编辑 access_key"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button></span></td>
+                        <td>32</td>
+                        <td><span class="tag tag-processing">3 项</span></td>
+                        <td><button class="switch sm on" data-switch="account_enabled" role="switch" aria-checked="true" aria-label="启用 月见_夜"></button></td>
+                        <td>
+                          <button class="btn-link" data-act="test">测试</button>
+                          <button class="btn-link" data-act="run">执行</button>
+                          <button class="btn-link" data-act="config">配置</button>
+                          <button class="btn-link danger" data-act="delete">删除</button>
+                        </td>
+                      </tr>
+                      <tr data-uid="87654321">
+                        <td>
+                          <span class="account-cell">
+                            <span class="avatar">星</span>
+                            <span><span class="account-name">星野_Official</span><br /><span class="account-uid">uid 87654321</span></span>
+                          </span>
+                        </td>
+                        <td><span class="key-cell"><span class="key-text">********ef01</span><button class="key-edit" data-act="edit-key" aria-label="编辑 access_key"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button></span></td>
+                        <td>18</td>
+                        <td><span class="tag">全局</span></td>
+                        <td><button class="switch sm on" data-switch="account_enabled" role="switch" aria-checked="true" aria-label="启用 星野_Official"></button></td>
+                        <td>
+                          <button class="btn-link" data-act="test">测试</button>
+                          <button class="btn-link" data-act="run">执行</button>
+                          <button class="btn-link" data-act="config">配置</button>
+                          <button class="btn-link danger" data-act="delete">删除</button>
+                        </td>
+                      </tr>
+                      <tr data-uid="11223344">
+                        <td>
+                          <span class="account-cell">
+                            <span class="avatar off">白</span>
+                            <span><span class="account-name">白咲铃_Official</span><br /><span class="account-uid">uid 11223344</span></span>
+                          </span>
+                        </td>
+                        <td><span class="key-cell"><span class="key-text">********9b7c</span><button class="key-edit" data-act="edit-key" aria-label="编辑 access_key"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button></span></td>
+                        <td>9</td>
+                        <td><span class="tag">全局</span></td>
+                        <td><button class="switch sm" data-switch="account_enabled" role="switch" aria-checked="false" aria-label="启用 白咲铃_Official"></button></td>
+                        <td>
+                          <button class="btn-link" data-act="test">测试</button>
+                          <button class="btn-link" data-act="run" disabled>执行</button>
+                          <button class="btn-link" data-act="config">配置</button>
+                          <button class="btn-link danger" data-act="delete">删除</button>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div class="table-note">每个账号独立执行任务。触发方式、执行时刻与轮询间隔始终走全局，其余参数可通过「配置」按账号覆盖。</div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- 弹幕内容弹窗 -->
+<div class="modal-mask" id="danmakuModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="弹幕内容">
+    <div class="modal-head">
+      <div class="modal-title">弹幕内容</div>
+      <button class="modal-close" data-close aria-label="关闭"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <div class="m-field">
+        <div class="m-label">文字弹幕</div>
+        <span class="tag-list" id="poolTags" style="justify-content:flex-start">
+          <span class="tag">晚上好呀<button class="tag-close" aria-label="移除 晚上好呀"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button></span>
+          <span class="tag">打卡打卡<button class="tag-close" aria-label="移除 打卡打卡"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button></span>
+        </span>
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <input class="m-input" id="poolInput" placeholder="输入一条弹幕，回车添加" style="flex:1" />
+          <button class="btn" id="poolAdd">添加</button>
+        </div>
+        <div class="m-desc">发送时从全部文字与表情中随机取用一条</div>
+      </div>
+      <div class="m-field">
+        <div class="m-label">粉丝团表情范围</div>
+        <div class="m-range">
+          <span class="num" data-min="1" data-max="30" data-step="1">
+            <input type="text" inputmode="numeric" value="1" id="emoteStart" aria-label="表情起始序号" />
+            <span class="steps"><button class="step-up" aria-label="增加"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button><button class="step-down" aria-label="减少"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></span>
+          </span>
+          <span class="sep">至</span>
+          <span class="num" data-min="1" data-max="30" data-step="1">
+            <input type="text" inputmode="numeric" value="10" id="emoteEnd" aria-label="表情结束序号" />
+            <span class="steps"><button class="step-up" aria-label="增加"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg></button><button class="step-down" aria-label="减少"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button></span>
+          </span>
+        </div>
+        <div class="m-desc">按粉丝团表情序号取用，两端序号均包含</div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" data-close>取消</button>
+      <button class="btn btn-primary" id="danmakuOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- 名单编辑弹窗：观看房间 / 白名单 / 黑名单共用 -->
+<div class="modal-mask" id="listModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="编辑名单">
+    <div class="modal-head">
+      <div class="modal-title" id="listTitle">编辑观看房间</div>
+      <button class="modal-close" data-close aria-label="关闭"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="modal-body">
+      <div class="m-field">
+        <div class="m-label">已选 <span id="listCount" style="color:var(--text-3)"></span></div>
+        <span class="tag-list" id="listSelected" style="justify-content:flex-start"></span>
+        <div class="m-desc" id="listEmpty">尚未选择，从下方列表勾选添加</div>
+      </div>
+      <div class="m-field">
+        <input class="m-input" id="listSearch" placeholder="搜索昵称或 uid" />
+        <div class="picker-list" id="listCandidates"></div>
+        <div class="m-desc" id="listHint"></div>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" data-close>取消</button>
+      <button class="btn btn-primary" id="listOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<!-- 删除账号气泡确认 -->
+<div class="popconfirm" id="popconfirm" hidden>
+  <div class="pc-title">
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
+    删除账号
+  </div>
+  <div class="pc-desc" id="pcDesc">确认删除该账号？其单独配置将一并移除。</div>
+  <div class="pc-actions">
+    <button class="btn btn-sm" id="pcCancel">取消</button>
+    <button class="btn btn-sm btn-danger" id="pcOk">删除</button>
+  </div>
+</div>
+
+<div class="messages" id="messages"></div>
+<div class="preview-note">预览稿 · 演示数据，非真实配置</div>
+
+<script>
+(function () {
+  "use strict";
+  var content = document.getElementById("content");
+  var sections = document.getElementById("sections");
+  var saveState = document.getElementById("saveState");
+  var saveBtn = document.getElementById("saveBtn");
+  var discardBtn = document.getElementById("discardBtn");
+  var messages = document.getElementById("messages");
+  var dirty = new Set();
+  var snapshot = null;
+  var saving = false;
+
+  var MODE_DESC = {
+    manual: "仅任务面板手动执行",
+    auto: "每轮轮询自动执行",
+    scheduled: "每天按时刻自动执行"
+  };
+  var TIME_PRESETS = ["06:00", "08:00", "12:00", "14:00", "20:00", "22:00"];
+  var ANCHORS = [
+    { nick: "星野_Official", uid: 87654321 },
+    { nick: "月见_夜", uid: 12345678 },
+    { nick: "白咲铃_Official", uid: 11223344 },
+    { nick: "花玲_Official", uid: 22334455 },
+    { nick: "泠鸢yousa", uid: 33445566 },
+    { nick: "祖娅纳惜", uid: 44556677 }
+  ];
+  // 三个名单字段共用同一数据模型与编辑弹窗，uid 数组即唯一事实来源
+  var LIST_META = {
+    watch_order_rooms: { title: "编辑观看房间", unit: "个房间", empty: "未设置", ordered: true },
+    whitelist: { title: "编辑白名单", unit: "个主播", empty: "未设置，处理全部" },
+    blacklist: { title: "编辑黑名单", unit: "个主播", empty: "未设置" }
+  };
+  var listData = { watch_order_rooms: [87654321, 12345678, 11223344], whitelist: [], blacklist: [] };
+  var editing = null;
+
+  function message(type, text) {
+    var icons = {
+      success: '<svg viewBox="0 0 24 24" width="16" height="16" fill="#49aa19"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>',
+      info: '<svg viewBox="0 0 24 24" width="16" height="16" fill="#1668dc"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>',
+      warning: '<svg viewBox="0 0 24 24" width="16" height="16" fill="#d89614"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>'
+    };
+    var el = document.createElement("div");
+    el.className = "message";
+    el.innerHTML = (icons[type] || icons.info) + "<span></span>";
+    el.querySelector("span").textContent = text;
+    messages.appendChild(el);
+    setTimeout(function () {
+      el.classList.add("out");
+      setTimeout(function () { el.remove(); }, 220);
+    }, 2400);
+  }
+
+  function updateHeader() {
+    if (dirty.size > 0) {
+      saveState.className = "tag tag-warning";
+      saveState.textContent = dirty.size + " 项未保存";
+      saveBtn.disabled = false;
+      discardBtn.disabled = false;
+    } else {
+      saveState.className = "tag tag-success";
+      saveState.textContent = "已保存";
+      saveBtn.disabled = true;
+      discardBtn.disabled = true;
+    }
+  }
+
+  function markDirty(field) {
+    if (!field || saving) return;
+    dirty.add(field);
+    updateHeader();
+  }
+
+  function rowOf(el) {
+    var row = el.closest(".row");
+    return row ? row.dataset.field : null;
+  }
+
+  function clampNum(numWrap, value) {
+    var min = Number(numWrap.dataset.min);
+    var max = Number(numWrap.dataset.max);
+    if (isNaN(value)) value = min;
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function syncStepState(numWrap) {
+    var input = numWrap.querySelector("input");
+    var v = Number(input.value);
+    var up = numWrap.querySelector(".step-up");
+    var down = numWrap.querySelector(".step-down");
+    if (up) up.disabled = v >= Number(numWrap.dataset.max);
+    if (down) down.disabled = v <= Number(numWrap.dataset.min);
+  }
+
+  function nickOf(uid) {
+    var hit = ANCHORS.find(function (a) { return a.uid === uid; });
+    return hit ? hit.nick : String(uid);
+  }
+
+  // 开始时间决定到 24:00 能排几个房间，未设置返回 null 表示不限制
+  function roomCapacity() {
+    var start = document.getElementById("watchStart");
+    if (!start || !start.value) return null;
+    var parts = start.value.split(":");
+    var minutes = Number(parts[0]) * 60 + Number(parts[1]);
+    return Math.max(Math.floor((1440 - minutes) / 150), 0);
+  }
+
+  function renderListSummary(field) {
+    var el = sections.querySelector('[data-summary="' + field + '"]');
+    if (!el) return;
+    var meta = LIST_META[field];
+    var uids = listData[field];
+    el.textContent = uids.length ? uids.length + " " + meta.unit : meta.empty;
+    el.title = uids.length ? uids.map(nickOf).join("、") : "";
+  }
+
+  function capture() {
+    // innerHTML 不会带上输入框的当前值，先回写 value 属性再快照
+    sections.querySelectorAll("input").forEach(function (i) { i.setAttribute("value", i.value); });
+    return {
+      html: sections.innerHTML,
+      lists: JSON.parse(JSON.stringify(listData)),
+      pool: document.getElementById("poolTags").innerHTML,
+      emote: [document.getElementById("emoteStart").value, document.getElementById("emoteEnd").value]
+    };
+  }
+
+  function restore(s) {
+    sections.innerHTML = s.html;
+    listData = JSON.parse(JSON.stringify(s.lists));
+    document.getElementById("poolTags").innerHTML = s.pool;
+    document.getElementById("emoteStart").value = s.emote[0];
+    document.getElementById("emoteEnd").value = s.emote[1];
+    Object.keys(LIST_META).forEach(renderListSummary);
+  }
+
+  function closePopconfirm() {
+    document.getElementById("popconfirm").hidden = true;
+  }
+
+  /* 统一点击委托：快照恢复后无需重新绑定 */
+  document.addEventListener("click", function (event) {
+    var el = event.target;
+
+    var segItem = el.closest(".seg span");
+    if (segItem) {
+      var seg = segItem.parentElement;
+      seg.querySelectorAll("span").forEach(function (s) { s.classList.remove("on"); });
+      segItem.classList.add("on");
+      var name = seg.dataset.name;
+      var value = segItem.dataset.value;
+      if (name === "interval") {
+        document.getElementById("intervalCustom").hidden = value !== "custom";
+      } else {
+        var desc = sections.querySelector('[data-mode-desc="' + name.replace("_mode", "") + '"]');
+        if (desc) desc.textContent = MODE_DESC[value] || "";
+        var timesRow = sections.querySelector('[data-times="' + name.replace("_mode", "") + '"]');
+        if (timesRow) timesRow.hidden = value !== "scheduled";
+      }
+      markDirty(rowOf(segItem));
+      return;
+    }
+
+    var sw = el.closest(".switch");
+    if (sw && !sw.disabled) {
+      sw.classList.toggle("on");
+      var on = sw.classList.contains("on");
+      sw.setAttribute("aria-checked", on ? "true" : "false");
+      if (sw.dataset.switch === "like_enabled") {
+        sections.querySelectorAll("[data-like-param]").forEach(function (row) {
+          row.classList.toggle("disabled", !on);
+        });
+      }
+      if (sw.dataset.switch === "account_enabled") {
+        var tr = sw.closest("tr");
+        var runBtn = tr.querySelector('[data-act="run"]');
+        if (runBtn) runBtn.disabled = !on;
+        var avatar = tr.querySelector(".avatar");
+        if (avatar) avatar.classList.toggle("off", !on);
+      }
+      markDirty(rowOf(sw) || "accounts");
+      return;
+    }
+
+    var step = el.closest(".step-up, .step-down");
+    if (step && !step.disabled) {
+      var numWrap = step.closest(".num");
+      var input = numWrap.querySelector("input");
+      var delta = Number(numWrap.dataset.step) * (step.classList.contains("step-up") ? 1 : -1);
+      input.value = clampNum(numWrap, Number(input.value) + delta);
+      syncStepState(numWrap);
+      if (input.id === "thresholdNum") {
+        document.getElementById("thresholdSlider").value = Math.min(30, Number(input.value));
+      }
+      if (!step.closest(".modal-mask")) markDirty(rowOf(step));
+      return;
+    }
+
+    var tagClose = el.closest(".tag-close");
+    if (tagClose) {
+      var tag = tagClose.closest(".tag");
+      if (tagClose.closest("#listSelected")) {
+        var uid = Number(tag.dataset.uid);
+        editing.draft = editing.draft.filter(function (u) { return u !== uid; });
+        renderListEditor();
+        return;
+      }
+      tag.remove();
+      if (!tagClose.closest(".modal-mask")) markDirty(rowOf(tagClose));
+      return;
+    }
+
+    var addTime = el.closest("[data-add-time]");
+    if (addTime) {
+      var list = addTime.closest(".tag-list");
+      var existing = Array.prototype.map.call(list.querySelectorAll(".tag"), function (t) {
+        return t.textContent.trim();
+      });
+      var next = TIME_PRESETS.find(function (t) { return existing.indexOf(t) === -1; });
+      if (!next) {
+        message("info", "演示时刻已全部添加");
+        return;
+      }
+      var newTag = document.createElement("span");
+      newTag.className = "tag";
+      newTag.innerHTML = next + '<button class="tag-close" aria-label="移除 ' + next + '"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>';
+      list.insertBefore(newTag, addTime);
+      markDirty(rowOf(addTime));
+      return;
+    }
+
+    var openModal = el.closest("[data-open]");
+    if (openModal) {
+      document.getElementById(openModal.dataset.open).hidden = false;
+      return;
+    }
+
+    var editList = el.closest("[data-edit-list]");
+    if (editList) {
+      openListEditor(editList.dataset.editList);
+      return;
+    }
+
+    var closeBtn = el.closest("[data-close]");
+    if (closeBtn) {
+      closeBtn.closest(".modal-mask").hidden = true;
+      return;
+    }
+    if (el.classList.contains("modal-mask")) {
+      el.hidden = true;
+      return;
+    }
+
+    if (el.closest("#danmakuOk")) {
+      var poolCount = document.querySelectorAll("#poolTags .tag").length;
+      var a = Number(document.getElementById("emoteStart").value);
+      var b = Number(document.getElementById("emoteEnd").value);
+      if (a > b) { var t = a; a = b; b = t; }
+      document.getElementById("danmakuSummary").textContent = "文字 " + poolCount + " 条 · 表情 " + a + "–" + b;
+      document.getElementById("danmakuModal").hidden = true;
+      markDirty("danmaku_content");
+      return;
+    }
+    if (el.closest("#poolAdd")) {
+      addPoolText();
+      return;
+    }
+    if (el.closest("#listOk")) {
+      commitList();
+      return;
+    }
+
+    var nav = el.closest("[data-nav]");
+    if (nav && nav.dataset.nav !== "settings") {
+      message("info", "预览仅包含设置页");
+      return;
+    }
+    if (el.closest("#siderTrigger")) {
+      document.getElementById("layout").classList.toggle("collapsed");
+      return;
+    }
+
+    var act = el.closest("[data-act]");
+    if (act) {
+      handleAccountAction(act);
+      return;
+    }
+
+    if (el.closest("#pcCancel")) { closePopconfirm(); return; }
+    if (el.closest("#pcOk")) {
+      var row = document.querySelector('tr[data-uid="' + pcTarget + '"]');
+      if (row) row.remove();
+      closePopconfirm();
+      markDirty("accounts");
+      message("success", "账号已删除");
+      return;
+    }
+
+    if (el.closest("#saveBtn")) { doSave(); return; }
+    if (el.closest("#discardBtn")) { doDiscard(); return; }
+
+    if (!el.closest(".popconfirm")) closePopconfirm();
+  });
+
+  /* 数字输入与时间、滑块变更 */
+  document.addEventListener("change", function (event) {
+    var input = event.target;
+    if (input.matches(".num input")) {
+      var numWrap = input.closest(".num");
+      input.value = clampNum(numWrap, Number(input.value));
+      syncStepState(numWrap);
+      if (input.id === "thresholdNum") {
+        document.getElementById("thresholdSlider").value = Math.min(30, Number(input.value));
+      }
+      if (!input.closest(".modal-mask")) markDirty(rowOf(input));
+    }
+    if (input.id === "watchStart") {
+      if (editing && editing.field === "watch_order_rooms" && !document.getElementById("listModal").hidden) renderListEditor();
+      markDirty("watch_order_start");
+    }
+  });
+  document.addEventListener("input", function (event) {
+    if (event.target.id === "thresholdSlider") {
+      document.getElementById("thresholdNum").value = event.target.value;
+      markDirty("min_intimacy_threshold");
+    }
+    if (event.target.id === "listSearch") renderListCandidates();
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") {
+      document.querySelectorAll(".modal-mask").forEach(function (m) { m.hidden = true; });
+      closePopconfirm();
+    }
+    if (event.key === "Enter" && event.target.id === "poolInput") {
+      event.preventDefault();
+      addPoolText();
+    }
+  });
+
+  function addPoolText() {
+    var input = document.getElementById("poolInput");
+    var text = input.value.trim();
+    if (!text) return;
+    var tag = document.createElement("span");
+    tag.className = "tag";
+    tag.innerHTML = '<span class="pool-text"></span><button class="tag-close" aria-label="移除"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>';
+    tag.querySelector(".pool-text").textContent = text;
+    document.getElementById("poolTags").appendChild(tag);
+    input.value = "";
+    input.focus();
+  }
+
+  /* 名单编辑弹窗：三个字段共用一套渲染与提交逻辑 */
+  function openListEditor(field) {
+    editing = { field: field, draft: listData[field].slice() };
+    document.getElementById("listTitle").textContent = LIST_META[field].title;
+    document.getElementById("listSearch").value = "";
+    renderListEditor();
+    document.getElementById("listModal").hidden = false;
+  }
+
+  function renderListEditor() {
+    renderListSelected();
+    renderListCandidates();
+    updateListHint();
+  }
+
+  function renderListSelected() {
+    var meta = LIST_META[editing.field];
+    var wrap = document.getElementById("listSelected");
+    wrap.innerHTML = "";
+    editing.draft.forEach(function (uid) {
+      var tag = document.createElement("span");
+      tag.className = "tag";
+      tag.dataset.uid = uid;
+      tag.title = "uid " + uid;
+      var label = meta.ordered ? nickOf(uid) : String(uid);
+      tag.innerHTML = '<span class="tag-label"></span><button class="tag-close" aria-label="移除"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>';
+      tag.querySelector(".tag-label").textContent = label;
+      wrap.appendChild(tag);
+    });
+    document.getElementById("listEmpty").hidden = editing.draft.length > 0;
+    var cap = meta.ordered ? roomCapacity() : null;
+    document.getElementById("listCount").textContent = cap !== null ? editing.draft.length + " / " + cap : editing.draft.length + " " + meta.unit;
+  }
+
+  function renderListCandidates() {
+    var meta = LIST_META[editing.field];
+    var keyword = document.getElementById("listSearch").value.trim().toLowerCase();
+    var cap = meta.ordered ? roomCapacity() : null;
+    var full = cap !== null && editing.draft.length >= cap;
+    var listEl = document.getElementById("listCandidates");
+    listEl.innerHTML = "";
+    ANCHORS.filter(function (a) {
+      return !keyword || a.nick.toLowerCase().indexOf(keyword) !== -1 || String(a.uid).indexOf(keyword) !== -1;
+    }).forEach(function (a) {
+      var checked = editing.draft.indexOf(a.uid) !== -1;
+      var item = document.createElement("div");
+      item.className = "picker-item" + (checked ? " checked" : "") + (!checked && full ? " disabled" : "");
+      item.innerHTML = '<span class="checkbox"><svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></span><span class="p-name"></span><span class="p-uid"></span>';
+      item.querySelector(".p-name").textContent = a.nick;
+      item.querySelector(".p-uid").textContent = "uid " + a.uid;
+      item.addEventListener("click", function () {
+        var idx = editing.draft.indexOf(a.uid);
+        if (idx !== -1) {
+          editing.draft.splice(idx, 1);
+        } else {
+          if (full) {
+            message("warning", "最多可排 " + cap + " 个房间，受开始时间限制");
+            return;
+          }
+          editing.draft.push(a.uid);
+        }
+        renderListEditor();
+      });
+      listEl.appendChild(item);
+    });
+  }
+
+  function updateListHint() {
+    var field = editing.field;
+    var hint = document.getElementById("listHint");
+    if (field === "watch_order_rooms") {
+      var start = document.getElementById("watchStart").value;
+      var cap = roomCapacity();
+      hint.textContent = "按选择顺序观看，每个房间固定 150 分钟" + (start ? "；" + start + " 开始到 24:00 最多可排 " + cap + " 个" : "；未设置开始时间，观看顺序不启用");
+    } else if (field === "whitelist") {
+      hint.textContent = "白名单非空时，仅处理名单内的主播";
+    } else {
+      hint.textContent = "黑名单内的主播一律跳过";
+    }
+  }
+
+  function commitList() {
+    listData[editing.field] = editing.draft.slice();
+    renderListSummary(editing.field);
+    markDirty(editing.field);
+    document.getElementById("listModal").hidden = true;
+    editing = null;
+  }
+
+  /* 账号操作 */
+  var pcTarget = null;
+  function handleAccountAction(btn) {
+    var act = btn.dataset.act;
+    var tr = btn.closest("tr");
+    if (act === "test") { message("info", "预览：「测试」将校验该账号凭证是否有效"); return; }
+    if (act === "run") { message("info", "预览：「执行」将立即为该账号跑一轮任务"); return; }
+    if (act === "config") { message("info", "预览：「配置」将打开账号级参数覆盖抽屉"); return; }
+    if (act === "delete") {
+      var name = tr.querySelector(".account-name");
+      pcTarget = tr.dataset.uid;
+      document.getElementById("pcDesc").textContent = "确认删除 " + (name ? name.textContent : "该账号") + "？其单独配置将一并移除。";
+      var pc = document.getElementById("popconfirm");
+      var rect = btn.getBoundingClientRect();
+      pc.hidden = false;
+      var left = Math.min(Math.max(rect.right - 280, 8), window.innerWidth - 288);
+      var top = rect.bottom + 8;
+      if (top + 140 > window.innerHeight) top = rect.top - 140;
+      pc.style.left = left + "px";
+      pc.style.top = top + "px";
+      return;
+    }
+    if (act === "edit-key") {
+      var cell = btn.closest(".key-cell");
+      var textEl = cell.querySelector(".key-text");
+      var old = textEl.textContent;
+      var input = document.createElement("input");
+      input.className = "key-input";
+      input.placeholder = "输入新 access_key";
+      textEl.replaceWith(input);
+      btn.hidden = true;
+      input.focus();
+      function commit() {
+        var value = input.value.trim();
+        var span = document.createElement("span");
+        span.className = "key-text";
+        span.textContent = value ? "********" + value.slice(-4) : old;
+        input.replaceWith(span);
+        btn.hidden = false;
+        if (value) markDirty("accounts");
+      }
+      input.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") commit();
+        if (e.key === "Escape") { input.value = ""; commit(); }
+      });
+      input.addEventListener("blur", function () { if (input.isConnected) commit(); });
+      return;
+    }
+    if (act === "add-account") {
+      var body = document.getElementById("accountBody");
+      var draft = document.createElement("tr");
+      draft.dataset.draft = "1";
+      draft.innerHTML =
+        '<td><span class="account-cell"><span class="avatar off">+</span><span><span class="account-name" style="color:var(--text-3)">新账号</span><br /><span class="account-uid">保存后自动获取昵称与 uid</span></span></span></td>' +
+        '<td><input class="key-input draft-key" placeholder="粘贴 access_key" style="width:220px" /></td>' +
+        '<td style="color:var(--text-3)">—</td>' +
+        '<td style="color:var(--text-3)">—</td>' +
+        '<td><button class="switch sm on" disabled role="switch" aria-checked="true" aria-label="启用新账号"></button></td>' +
+        '<td><button class="btn-link" data-act="draft-save">保存</button><button class="btn-link" data-act="draft-cancel">取消</button></td>';
+      body.appendChild(draft);
+      draft.querySelector(".draft-key").focus();
+      return;
+    }
+    if (act === "draft-save") {
+      var keyInput = tr.querySelector(".draft-key");
+      var key = keyInput.value.trim();
+      if (!key) { message("warning", "请先填写 access_key"); keyInput.focus(); return; }
+      var uid = String(Math.floor(10000000 + Math.random() * 89999999));
+      tr.dataset.uid = uid;
+      delete tr.dataset.draft;
+      tr.innerHTML =
+        '<td><span class="account-cell"><span class="avatar">新</span><span><span class="account-name">新账号</span><br /><span class="account-uid">uid ' + uid + '</span></span></span></td>' +
+        '<td><span class="key-cell"><span class="key-text">********' + key.slice(-4) + '</span><button class="key-edit" data-act="edit-key" aria-label="编辑 access_key"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></button></span></td>' +
+        '<td>0</td>' +
+        '<td><span class="tag">全局</span></td>' +
+        '<td><button class="switch sm on" data-switch="account_enabled" role="switch" aria-checked="true" aria-label="启用新账号"></button></td>' +
+        '<td><button class="btn-link" data-act="test">测试</button><button class="btn-link" data-act="run">执行</button><button class="btn-link" data-act="config">配置</button><button class="btn-link danger" data-act="delete">删除</button></td>';
+      markDirty("accounts");
+      message("success", "账号已添加（预览）");
+      return;
+    }
+    if (act === "draft-cancel") {
+      tr.remove();
+      return;
+    }
+  }
+
+  function doSave() {
+    if (saving || dirty.size === 0) return;
+    saving = true;
+    saveBtn.disabled = true;
+    discardBtn.disabled = true;
+    saveBtn.innerHTML = '<span class="spinner"></span>保存中';
+    setTimeout(function () {
+      saving = false;
+      dirty.clear();
+      snapshot = capture();
+      saveBtn.textContent = "保存更改";
+      updateHeader();
+      message("success", "设置已保存");
+    }, 600);
+  }
+
+  function doDiscard() {
+    if (saving || dirty.size === 0) return;
+    restore(snapshot);
+    dirty.clear();
+    closePopconfirm();
+    document.getElementById("listModal").hidden = true;
+    document.getElementById("danmakuModal").hidden = true;
+    editing = null;
+    updateHeader();
+    message("info", "已放弃未保存的更改");
+  }
+
+  /* 初始化 */
+  sections.querySelectorAll(".num").forEach(syncStepState);
+  Object.keys(LIST_META).forEach(renderListSummary);
+  snapshot = capture();
+  updateHeader();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1491 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>任务面板 · 粉丝团任务助手</title>
+<style>
+:root {
+  color-scheme: light;
+  --layout: #f5f5f5;
+  --container: #ffffff;
+  --elevated: #ffffff;
+  --container-alt: #fafafa;
+  --text: rgba(0, 0, 0, 0.88);
+  --text-secondary: rgba(0, 0, 0, 0.65);
+  --text-tertiary: rgba(0, 0, 0, 0.45);
+  --text-quaternary: rgba(0, 0, 0, 0.25);
+  --border: #d9d9d9;
+  --border-secondary: #f0f0f0;
+  --fill: rgba(0, 0, 0, 0.15);
+  --fill-secondary: rgba(0, 0, 0, 0.06);
+  --fill-tertiary: rgba(0, 0, 0, 0.04);
+  --fill-quaternary: rgba(0, 0, 0, 0.02);
+  --primary: #1677ff;
+  --primary-hover: #4096ff;
+  --primary-active: #0958d9;
+  --primary-bg: #e6f4ff;
+  --primary-bg-hover: #bae0ff;
+  --primary-border: #91caff;
+  --success: #52c41a;
+  --success-bg: #f6ffed;
+  --success-border: #b7eb8f;
+  --warning: #faad14;
+  --warning-bg: #fffbe6;
+  --warning-border: #ffe58f;
+  --error: #ff4d4f;
+  --error-bg: #fff2f0;
+  --error-border: #ffccc7;
+  --focus-shadow: 0 0 0 2px rgba(5, 145, 255, 0.1);
+  --shadow-1: 0 1px 2px 0 rgba(0, 0, 0, 0.03), 0 1px 6px -1px rgba(0, 0, 0, 0.02), 0 2px 4px 0 rgba(0, 0, 0, 0.03);
+  --shadow-2: 0 6px 16px 0 rgba(0, 0, 0, 0.08), 0 3px 6px -4px rgba(0, 0, 0, 0.12), 0 9px 28px 8px rgba(0, 0, 0, 0.05);
+  --segmented-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.05), 0 1px 4px -1px rgba(0, 0, 0, 0.07), 0 0 1px rgba(0, 0, 0, 0.08);
+  --btn-shadow: 0 2px 0 rgba(0, 0, 0, 0.02);
+  --tooltip-bg: rgba(0, 0, 0, 0.85);
+  --tooltip-text: #ffffff;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --layout: #000000;
+  --container: #141414;
+  --elevated: #1f1f1f;
+  --container-alt: #1d1d1d;
+  --text: rgba(255, 255, 255, 0.85);
+  --text-secondary: rgba(255, 255, 255, 0.65);
+  --text-tertiary: rgba(255, 255, 255, 0.45);
+  --text-quaternary: rgba(255, 255, 255, 0.25);
+  --border: #424242;
+  --border-secondary: #303030;
+  --fill: rgba(255, 255, 255, 0.18);
+  --fill-secondary: rgba(255, 255, 255, 0.12);
+  --fill-tertiary: rgba(255, 255, 255, 0.08);
+  --fill-quaternary: rgba(255, 255, 255, 0.04);
+  --primary: #1668dc;
+  --primary-hover: #3c89e8;
+  --primary-active: #1554ad;
+  --primary-bg: #111a2c;
+  --primary-bg-hover: #112545;
+  --primary-border: #15325b;
+  --success: #49aa19;
+  --success-bg: #162312;
+  --success-border: #274916;
+  --warning: #d89614;
+  --warning-bg: #2b2111;
+  --warning-border: #443111;
+  --error: #dc4446;
+  --error-bg: #2c1618;
+  --error-border: #451d1f;
+  --focus-shadow: 0 0 0 2px rgba(60, 137, 232, 0.15);
+  --shadow-1: 0 1px 2px 0 rgba(0, 0, 0, 0.3), 0 1px 6px -1px rgba(0, 0, 0, 0.25), 0 2px 4px 0 rgba(0, 0, 0, 0.2);
+  --shadow-2: 0 6px 16px 0 rgba(0, 0, 0, 0.5), 0 3px 6px -4px rgba(0, 0, 0, 0.5), 0 9px 28px 8px rgba(0, 0, 0, 0.4);
+  --segmented-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.5), 0 1px 4px -1px rgba(0, 0, 0, 0.5), 0 0 1px rgba(0, 0, 0, 0.6);
+  --btn-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+  --tooltip-bg: rgba(255, 255, 255, 0.85);
+  --tooltip-text: rgba(0, 0, 0, 0.85);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--layout);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.5714;
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font-family: inherit; }
+svg { display: block; flex-shrink: 0; }
+[hidden] { display: none !important; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.num { font-variant-numeric: tabular-nums; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--fill); border-radius: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* 布局 */
+.app { display: flex; height: 100vh; overflow: hidden; }
+.sider {
+  width: 208px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--container);
+  border-right: 1px solid var(--border-secondary);
+  transition: width 0.2s cubic-bezier(0.2, 0, 0, 1);
+}
+.app.collapsed .sider { width: 64px; }
+.brand { height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 16px; overflow: hidden; }
+.brand-logo { width: 28px; height: 28px; border-radius: 8px; background: var(--primary); color: #fff; display: grid; place-items: center; flex-shrink: 0; }
+.brand-title { font-size: 16px; font-weight: 600; white-space: nowrap; }
+.app.collapsed .brand { padding: 0 18px; }
+.app.collapsed .brand-title,
+.app.collapsed .menu-label,
+.app.collapsed .collapse-label { display: none; }
+.menu { padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+.menu-item {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  border-radius: 6px;
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.1s;
+  text-decoration: none;
+}
+.menu-item:hover { background: var(--fill-tertiary); }
+.menu-item.active { background: var(--primary-bg); color: var(--primary); }
+.app.collapsed .menu-item { justify-content: center; padding: 0; }
+.sider-footer { margin-top: auto; height: 48px; border-top: 1px solid var(--border-secondary); display: flex; }
+.collapse-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 24px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-size: 14px;
+}
+.collapse-btn:hover { color: var(--primary); }
+.app.collapsed .collapse-btn { justify-content: center; padding: 0; }
+.app.collapsed .collapse-btn svg { transform: rotate(180deg); }
+
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.topbar {
+  height: 56px;
+  flex-shrink: 0;
+  background: var(--container);
+  border-bottom: 1px solid var(--border-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+}
+.breadcrumb { display: flex; align-items: center; gap: 8px; color: var(--text-tertiary); }
+.breadcrumb .current { color: var(--text); }
+.topbar-actions { display: flex; align-items: center; gap: 4px; }
+.icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.icon-btn:hover { background: var(--fill-tertiary); color: var(--text); }
+.divider { width: 1px; height: 20px; background: var(--border-secondary); margin: 0 8px; }
+.user { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 6px; cursor: pointer; color: var(--text); white-space: nowrap; }
+.user:hover { background: var(--fill-tertiary); }
+.avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+  background: var(--primary);
+  color: #fff;
+}
+.content { flex: 1; overflow: auto; padding: 24px; }
+
+/* 页面头 */
+.page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
+.page-title { margin: 0; font-size: 20px; font-weight: 600; line-height: 28px; color: var(--text); }
+.page-desc { margin-top: 4px; color: var(--text-secondary); }
+.page-actions { display: flex; gap: 8px; flex-shrink: 0; }
+
+/* 按钮 */
+.btn {
+  height: 32px;
+  padding: 0 15px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--container);
+  color: var(--text);
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.1s, border-color 0.1s, background 0.1s;
+  box-shadow: var(--btn-shadow);
+}
+.btn:hover { color: var(--primary-hover); border-color: var(--primary-hover); }
+.btn:active { color: var(--primary-active); border-color: var(--primary-active); }
+.btn:focus-visible { outline: 0; box-shadow: var(--focus-shadow); }
+.btn-primary { color: #fff; background: var(--primary); border-color: var(--primary); }
+.btn-primary:hover { color: #fff; background: var(--primary-hover); border-color: var(--primary-hover); }
+.btn-primary:active { color: #fff; background: var(--primary-active); border-color: var(--primary-active); }
+.btn-sm { height: 24px; padding: 0 7px; border-radius: 4px; gap: 4px; }
+.btn-link { border-color: transparent; background: transparent; box-shadow: none; color: var(--primary); padding: 0 7px; height: 24px; }
+.btn-link:hover { border-color: transparent; background: var(--fill-quaternary); }
+.btn[disabled],
+.btn[disabled]:hover {
+  color: var(--text-quaternary);
+  background: var(--fill-tertiary);
+  border-color: var(--border-secondary);
+  box-shadow: none;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+.btn-wrap { display: inline-flex; }
+.btn-wrap[hidden] { display: none; }
+.btn.loading { pointer-events: none; opacity: 0.75; }
+.spin {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--primary);
+  border-top-color: transparent;
+  animation: spin 0.6s linear infinite;
+  display: inline-block;
+}
+.btn-primary .spin { border-color: #fff; border-top-color: transparent; }
+.spin-reload { animation: spin 0.6s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* 进度条 */
+.progress { height: 6px; border-radius: 100px; background: var(--fill-secondary); overflow: hidden; }
+.progress > span { display: block; height: 100%; border-radius: 100px; background: var(--primary); transition: width 0.3s cubic-bezier(0.2, 0, 0, 1); }
+.progress.success > span { background: var(--success); }
+.progress.xs { height: 3px; width: 56px; display: inline-block; }
+
+/* 进度圈 */
+.ring { width: 20px; height: 20px; display: inline-grid; place-items: center; flex-shrink: 0; }
+.ring svg { transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 3; }
+.ring-track { stroke: var(--fill-secondary); }
+.ring-bar { stroke: var(--primary); stroke-linecap: round; transition: stroke-dashoffset 0.3s cubic-bezier(0.2, 0, 0, 1); }
+.ring.done .ring-bar { stroke: var(--success); }
+.ring.blocked .ring-bar { stroke: var(--text-quaternary); }
+.ring.zero .ring-bar { display: none; }
+
+/* 状态点与徽标 */
+.status { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; color: var(--text-secondary); }
+.status .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-quaternary); position: relative; flex-shrink: 0; }
+.status.live { color: var(--success); }
+.status.live .dot { background: var(--success); }
+.status.live .dot::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  border: 1px solid var(--success);
+  animation: ripple 1.2s ease-in-out infinite;
+}
+@keyframes ripple {
+  from { transform: scale(0.8); opacity: 0.7; }
+  to { transform: scale(2); opacity: 0; }
+}
+.badge-count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--error);
+  color: #fff;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.tag {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 20px;
+  border: 1px solid;
+  white-space: nowrap;
+}
+.tag-processing { color: var(--primary); background: var(--primary-bg); border-color: var(--primary-border); }
+.tag-success { color: var(--success); background: var(--success-bg); border-color: var(--success-border); }
+.tag-default { color: var(--text-secondary); background: var(--container-alt); border-color: var(--border); }
+
+/* 主卡片与工具栏 */
+.card { background: var(--container); border-radius: 8px; border: 1px solid var(--border-secondary); }
+.card-body { padding: 24px; }
+.toolbar { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; border-bottom: 1px solid var(--border-secondary); margin-bottom: 16px; }
+.tabs { display: flex; gap: 32px; }
+.tab {
+  position: relative;
+  padding: 12px 0;
+  font-size: 14px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  transition: color 0.1s;
+}
+.tab:hover { color: var(--primary-hover); }
+.tab.active { color: var(--primary); }
+.tab::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: transparent; transition: background 0.2s; }
+.tab.active::after { background: var(--primary); }
+.filters { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; flex-wrap: wrap; }
+
+/* 分段控制器 */
+.segmented { display: inline-flex; padding: 2px; background: var(--fill-tertiary); border-radius: 6px; font-size: 14px; }
+.segmented-item {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.1s, background 0.1s;
+  font-size: 14px;
+}
+.segmented-item:hover { color: var(--text); background: var(--fill-quaternary); }
+.segmented-item.active { background: var(--elevated); color: var(--text); box-shadow: var(--segmented-shadow); cursor: default; }
+.segmented-item .count { color: var(--text-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+/* 输入框 */
+.input-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--container);
+  width: 220px;
+  transition: border-color 0.1s, box-shadow 0.1s;
+}
+.input-wrap:hover { border-color: var(--primary-hover); }
+.input-wrap:focus-within { border-color: var(--primary-hover); box-shadow: var(--focus-shadow); }
+.input-wrap > svg { color: var(--text-tertiary); }
+.input-wrap input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font-size: 14px; }
+.input-wrap input::placeholder { color: var(--text-tertiary); }
+.clear-btn { border: 0; background: transparent; color: var(--text-tertiary); cursor: pointer; padding: 0; display: grid; place-items: center; }
+.clear-btn:hover { color: var(--text-secondary); }
+
+/* 复选框 */
+.checkbox { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; color: var(--text); white-space: nowrap; position: relative; }
+.checkbox input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.checkbox .box {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--container);
+  display: grid;
+  place-items: center;
+  transition: all 0.1s;
+  flex-shrink: 0;
+}
+.checkbox .box svg { opacity: 0; color: #fff; transform: scale(0.5); transition: all 0.1s; }
+.checkbox .box .dash { display: none; width: 8px; height: 2px; background: #fff; border-radius: 1px; }
+.checkbox input:hover + .box { border-color: var(--primary); }
+.checkbox input:focus-visible + .box { box-shadow: var(--focus-shadow); }
+.checkbox input:checked + .box { background: var(--primary); border-color: var(--primary); }
+.checkbox input:checked + .box svg { opacity: 1; transform: scale(1); }
+.checkbox input:indeterminate + .box { background: var(--primary); border-color: var(--primary); }
+.checkbox input:indeterminate + .box .dash { display: block; }
+.checkbox input:indeterminate + .box svg { opacity: 0; }
+
+/* 表格 */
+.table-wrap { overflow-x: auto; margin: 0 -24px; padding: 0 24px; }
+table { width: 100%; min-width: 1116px; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+thead th {
+  background: var(--container-alt);
+  color: var(--text);
+  font-weight: 600;
+  font-size: 14px;
+  padding: 12px 16px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--border-secondary);
+}
+thead th:first-child { border-top-left-radius: 8px; }
+thead th:last-child { border-top-right-radius: 8px; }
+.th-inner { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; }
+.th-inner > svg { color: var(--text-secondary); }
+tbody td {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border-secondary);
+  font-size: 14px;
+  color: var(--text);
+  vertical-align: middle;
+  transition: background 0.1s;
+}
+tbody tr:hover td { background: var(--fill-quaternary); }
+tbody tr.selected td { background: var(--primary-bg); }
+tbody tr.selected:hover td { background: var(--primary-bg-hover); }
+.col-check { width: 32px; padding-left: 16px; padding-right: 0 !important; }
+th.col-check { padding-right: 0 !important; }
+.anchor { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.anchor-meta { min-width: 0; line-height: 1.3; }
+.anchor-name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.anchor-id { color: var(--text-tertiary); font-size: 12px; }
+.room-link { color: var(--primary); text-decoration: none; }
+.room-link:hover { color: var(--primary-hover); text-decoration: underline; }
+.level { display: flex; flex-direction: column; gap: 6px; }
+.level-top { display: flex; align-items: center; gap: 6px; }
+.level-top .num { font-weight: 500; }
+.feed { display: flex; align-items: center; gap: 8px; }
+.feed .progress { flex: 1; min-width: 48px; }
+.feed-num { font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 54px; text-align: right; display: inline-flex; align-items: center; justify-content: flex-end; gap: 2px; }
+.feed-num.done { color: var(--success); }
+.task { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.task-num { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text); }
+.task.done .task-num { color: var(--success); }
+.task.blocked .task-num { color: var(--text-tertiary); }
+.none { color: var(--text-quaternary); }
+.ops { display: flex; align-items: center; gap: 8px; }
+
+/* 下拉菜单 */
+.dropdown-menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 184px;
+  padding: 4px;
+  background: var(--elevated);
+  border-radius: 8px;
+  box-shadow: var(--shadow-2);
+  animation: menu-in 0.1s cubic-bezier(0.2, 0, 0, 1);
+  transform-origin: var(--origin, top);
+}
+@keyframes menu-in { from { opacity: 0; transform: scaleY(0.9); } to { opacity: 1; transform: none; } }
+.menu-item {
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--text);
+  white-space: nowrap;
+}
+.menu-item:hover { background: var(--fill-tertiary); }
+.menu-item .item-icon { color: var(--text-secondary); display: grid; place-items: center; }
+.menu-item .item-extra { margin-left: auto; color: var(--text-tertiary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.menu-item.disabled { color: var(--text-quaternary); cursor: not-allowed; }
+.menu-item.disabled:hover { background: transparent; }
+.menu-item.disabled .item-icon { color: var(--text-quaternary); }
+
+/* 批量操作条 */
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  margin-bottom: 16px;
+  background: var(--primary-bg);
+  border: 1px solid var(--primary-border);
+  border-radius: 8px;
+  color: var(--text);
+}
+.batch-bar .num { color: var(--primary); font-weight: 500; }
+.batch-bar .spacer { flex: 1; }
+
+/* 空状态 */
+.empty { padding: 32px 0; text-align: center; }
+.empty-illustration { color: var(--fill-secondary); margin: 0 auto 8px; width: 64px; height: 41px; }
+.empty-title { color: var(--text); font-size: 14px; }
+.empty-desc { color: var(--text-tertiary); font-size: 14px; }
+
+/* 分页 */
+.table-footer { display: flex; justify-content: space-between; align-items: center; padding-top: 16px; color: var(--text-secondary); flex-wrap: wrap; gap: 12px; }
+.pager { display: flex; align-items: center; gap: 8px; }
+.pager-btn {
+  min-width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+}
+.pager-btn:hover { background: var(--fill-tertiary); }
+.pager-btn.active { border-color: var(--primary); color: var(--primary); cursor: default; }
+.pager-btn[disabled] { color: var(--text-quaternary); cursor: not-allowed; background: transparent; }
+.page-size {
+  height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--container);
+  padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+/* 气泡提示 */
+.tooltip {
+  position: fixed;
+  z-index: 1100;
+  max-width: 250px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--tooltip-bg);
+  color: var(--tooltip-text);
+  font-size: 14px;
+  line-height: 1.5714;
+  box-shadow: var(--shadow-2);
+  pointer-events: none;
+  word-break: break-word;
+  animation: tooltip-in 0.1s cubic-bezier(0.2, 0, 0, 1);
+  transform-origin: var(--origin, bottom center);
+}
+.tooltip::after {
+  content: "";
+  position: absolute;
+  left: var(--arrow-left, 50%);
+  width: 8px;
+  height: 8px;
+  background: inherit;
+  transform: translateX(-50%) rotate(45deg);
+}
+.tooltip[data-placement="top"]::after { bottom: -4px; }
+.tooltip[data-placement="bottom"]::after { top: -4px; }
+.tooltip.measuring { animation: none; transform: none; }
+@keyframes tooltip-in { from { opacity: 0; transform: scale(0.8); } to { opacity: 1; transform: scale(1); } }
+
+/* 全局提示 */
+.toast-wrap { position: fixed; top: 8px; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; z-index: 1000; }
+.toast {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  background: var(--elevated);
+  border-radius: 8px;
+  box-shadow: var(--shadow-2);
+  font-size: 14px;
+  color: var(--text);
+  pointer-events: auto;
+  animation: toast-in 0.2s cubic-bezier(0.2, 0, 0, 1);
+}
+.toast.success svg { color: var(--success); }
+.toast.info svg { color: var(--primary); }
+.toast.leaving { animation: toast-out 0.2s forwards; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-8px) scale(0.95); } to { opacity: 1; transform: none; } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(-8px); } }
+
+@media (max-width: 900px) {
+  .sider { display: none; }
+  .page-header { flex-direction: column; }
+  .card-body { padding: 16px; }
+  .table-wrap { margin: 0 -16px; padding: 0 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .status.live .dot::after { animation: none; }
+  .progress > span,
+  .ring-bar { transition: none; }
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="sider">
+    <div class="brand">
+      <span class="brand-logo">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3l2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.8-5.4 2.8 1-6L3.3 9.4l6-.9z" />
+        </svg>
+      </span>
+      <span class="brand-title">粉丝团任务助手</span>
+    </div>
+    <nav class="menu">
+      <a class="menu-item" href="#" data-nav="仪表盘" data-tooltip="仪表盘">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="7.5" height="7.5" rx="1.5" /><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5" /><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5" /><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5" />
+        </svg>
+        <span class="menu-label">仪表盘</span>
+      </a>
+      <a class="menu-item active" href="#" data-nav="任务面板" data-tooltip="任务面板">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" /><rect x="9" y="3" width="6" height="4" rx="1" /><path d="M9 12h6" /><path d="M9 16h6" />
+        </svg>
+        <span class="menu-label">任务面板</span>
+      </a>
+      <a class="menu-item" href="#" data-nav="设置" data-tooltip="设置">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+        <span class="menu-label">设置</span>
+      </a>
+      <a class="menu-item" href="#" data-nav="日志" data-tooltip="日志">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /><path d="M9 13h6" /><path d="M9 17h6" />
+        </svg>
+        <span class="menu-label">日志</span>
+      </a>
+    </nav>
+    <div class="sider-footer">
+      <button class="collapse-btn" id="collapseBtn" type="button" aria-label="收起侧边栏" data-tooltip="收起侧栏">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m11 17-5-5 5-5" /><path d="m18 17-5-5 5-5" />
+        </svg>
+        <span class="collapse-label">收起侧栏</span>
+      </button>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="breadcrumb">
+        <span>粉丝团任务助手</span>
+        <span>/</span>
+        <span class="current">任务面板</span>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn" id="themeBtn" type="button" aria-label="切换深色模式" data-tooltip="切换深色模式">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+          </svg>
+        </button>
+        <span class="divider"></span>
+        <div class="user" role="button" tabindex="0" data-tooltip="当前账号：月见_夜">
+          <span class="avatar">月</span>
+          <span>月见_夜</span>
+          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </div>
+      </div>
+    </header>
+
+    <main class="content">
+      <div class="page-header">
+        <div>
+          <h1 class="page-title">任务面板</h1>
+          <div class="page-desc">以粉丝团任务完成状态为决策依据，按直播间查看今日亲密度与任务进度，可单独或批量执行。</div>
+        </div>
+        <div class="page-actions">
+          <button class="btn" id="refreshBtn" type="button" data-tooltip="重新拉取直播间与任务状态">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" id="refreshIcon">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" />
+            </svg>
+            刷新数据
+          </button>
+          <span class="btn-wrap" id="runAllWrap" data-tooltip="执行所有直播间当前可执行的任务">
+            <button class="btn btn-primary" id="runAllBtn" type="button">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 4l14 8-14 8z" />
+              </svg>
+              <span>执行全部待办</span>
+            </button>
+          </span>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-body">
+          <div class="toolbar">
+            <div class="tabs" id="tabs" role="tablist"></div>
+            <div class="filters">
+              <div class="segmented" id="statusSegmented" role="group" aria-label="按状态筛选"></div>
+              <div class="segmented" id="liveSegmented" role="group" aria-label="按开播筛选"></div>
+              <div class="input-wrap">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
+                </svg>
+                <input type="text" id="searchInput" placeholder="搜索主播或房间号" autocomplete="off" data-tooltip="支持主播昵称或房间号" />
+                <button class="clear-btn" id="searchClear" type="button" aria-label="清空搜索" data-tooltip="清空搜索" hidden>
+                  <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="batch-bar" id="batchBar" hidden></div>
+
+          <div class="table-wrap">
+            <table>
+              <colgroup>
+                <col class="col-check" />
+                <col style="width: 220px" />
+                <col style="width: 88px" />
+                <col style="width: 88px" />
+                <col style="width: 144px" />
+                <col style="width: 96px" />
+                <col style="width: 96px" />
+                <col style="width: 96px" />
+                <col style="width: 84px" />
+                <col style="width: 172px" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th class="col-check">
+                    <label class="checkbox">
+                      <input type="checkbox" id="checkAll" data-tooltip="全选当前列表" />
+                      <span class="box">
+                        <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M20 6 9 17l-5-5" />
+                        </svg>
+                        <span class="dash"></span>
+                      </span>
+                    </label>
+                  </th>
+                  <th>主播</th>
+                  <th>等级</th>
+                  <th>开播</th>
+                  <th>今日亲密度</th>
+                  <th><span class="th-inner" id="th-sendDanmu">弹幕</span></th>
+                  <th><span class="th-inner" id="th-like">点赞</span></th>
+                  <th><span class="th-inner" id="th-watchLive">观看</span></th>
+                  <th>状态</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="tableBody"></tbody>
+            </table>
+          </div>
+
+          <div class="table-footer">
+            <span id="footerTotal"></span>
+            <div class="pager">
+              <span class="page-size" data-tooltip="每页条数">10 条/页
+                <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </span>
+              <button class="pager-btn" type="button" disabled aria-label="上一页" data-tooltip="上一页">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m15 18-6-6 6-6" />
+                </svg>
+              </button>
+              <button class="pager-btn active" type="button">1</button>
+              <button class="pager-btn" type="button" disabled aria-label="下一页" data-tooltip="下一页">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m9 18 6-6-6-6" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<div class="dropdown-menu" id="dropdownLayer" role="menu" hidden></div>
+<div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script>
+const TASKS = [
+  { key: "sendDanmu", label: "弹幕", icon: "msg" },
+  { key: "like", label: "点赞", icon: "like" },
+  { key: "watchLive", label: "观看", icon: "eye" },
+];
+const TASK_LABEL = Object.fromEntries(TASKS.map((task) => [task.key, task.label]));
+const DAILY_FEED_MAX = 30;
+const MIN_INTIMACY_THRESHOLD = 20;
+const RING_CIRCUMFERENCE = 2 * Math.PI * 8;
+
+const ACCOUNTS = [
+  {
+    id: "a1",
+    name: "月见_夜",
+    rooms: [
+      { nick: "星野Rin", room_id: 22637261, medal_level: 42, live_status: 1, today_feed: 18, reach_free_limit: false, intimacy: 12400, next_intimacy: 15000,
+        tasks: { sendDanmu: { done: true, got: 3, limit: 3 }, like: { done: false, got: 1, limit: 2 }, watchLive: { done: false, got: 20, limit: 30 } } },
+      { nick: "小鹿露娜", room_id: 25158863, medal_level: 17, live_status: 0, today_feed: 6, reach_free_limit: false, intimacy: 3200, next_intimacy: 4000,
+        tasks: { sendDanmu: { done: false, got: 1, limit: 3 }, like: { done: false, got: 0, limit: 2 }, watchLive: { done: false, got: 0, limit: 30 } } },
+      { nick: "麦芽糖糖", room_id: 5099318, medal_level: 8, live_status: 1, today_feed: 30, reach_free_limit: true, intimacy: 800, next_intimacy: 1000,
+        tasks: { sendDanmu: { done: true, got: 3, limit: 3 }, like: { done: true, got: 2, limit: 2 }, watchLive: { done: true, got: 30, limit: 30 } } },
+      { nick: "九重紫", room_id: 13686451, medal_level: 63, live_status: 0, today_feed: 16, reach_free_limit: false, intimacy: 20800, next_intimacy: 24000,
+        tasks: { sendDanmu: { done: true, got: 3, limit: 3 }, like: { done: false, got: 0, limit: 2 }, watchLive: { done: false, got: 0, limit: 30 } } },
+      { nick: "夜月薰", room_id: 7737121, medal_level: 29, live_status: 0, today_feed: 30, reach_free_limit: true, intimacy: 5200, next_intimacy: 6000,
+        tasks: { sendDanmu: { done: true, got: 3, limit: 3 }, like: { done: true, got: 2, limit: 2 }, watchLive: { done: true, got: 30, limit: 30 } } },
+      { nick: "纸巾不湿", room_id: 10294857, medal_level: 11, live_status: 0, today_feed: 4, reach_free_limit: false, intimacy: 1400, next_intimacy: 1600,
+        tasks: { sendDanmu: { done: false, got: 0, limit: 3 }, like: { done: false, got: 0, limit: 2 }, watchLive: { done: false, got: 0, limit: 30 } } },
+      { nick: "青空光", room_id: 14384116, medal_level: 118, live_status: 0, today_feed: 21, reach_free_limit: false, intimacy: 46000, next_intimacy: 48000,
+        tasks: { sendDanmu: { done: true, got: 3, limit: 3 }, like: { done: false, got: 0, limit: 2 }, watchLive: { done: false, got: 0, limit: 30 } } },
+      { nick: "咖啡冻冻", room_id: 21452505, medal_level: 96, live_status: 1, today_feed: 5, reach_free_limit: false, intimacy: 30000, next_intimacy: 32000,
+        tasks: { sendDanmu: { done: false, got: 0, limit: 3 }, like: { done: false, got: 1, limit: 2 }, watchLive: { done: false, got: 8, limit: 30 } } },
+    ],
+  },
+  {
+    id: "a2",
+    name: "清风竹影",
+    rooms: [
+      { nick: "棉花糖君", room_id: 3156210, medal_level: 5, live_status: 1, today_feed: 9, reach_free_limit: false, intimacy: 600, next_intimacy: 800,
+        tasks: { sendDanmu: { done: true, got: 1, limit: 1 }, like: { done: false, got: 0, limit: 2 }, watchLive: { done: false, got: 12, limit: 30 } } },
+      { nick: "柚子味汽水", room_id: 6892281, medal_level: 33, live_status: 0, today_feed: 19, reach_free_limit: false, intimacy: 6100, next_intimacy: 7000,
+        tasks: { sendDanmu: { done: false, got: 2, limit: 3 }, like: { done: false, got: 0, limit: 2 }, watchLive: { done: false, got: 0, limit: 30 } } },
+      { nick: "桃桃乌龙", room_id: 4451237, medal_level: 22, live_status: 0, today_feed: 30, reach_free_limit: true, intimacy: 3800, next_intimacy: 4500,
+        tasks: { sendDanmu: { done: true, got: 3, limit: 3 }, like: { done: true, got: 2, limit: 2 }, watchLive: { done: true, got: 30, limit: 30 } } },
+      { nick: "雾岛听雨", room_id: 9012345, medal_level: 77, live_status: 1, today_feed: 14, reach_free_limit: false, intimacy: 15000, next_intimacy: 16000,
+        tasks: { sendDanmu: { done: false, got: 2, limit: 3 }, like: { done: true, got: 2, limit: 2 }, watchLive: { done: false, got: 25, limit: 30 } } },
+      { nick: "薄荷绿的海", room_id: 12889034, medal_level: 14, live_status: 0, today_feed: 15, reach_free_limit: false, intimacy: 2000, next_intimacy: 2400,
+        tasks: { sendDanmu: { done: false, got: 0, limit: 3 }, like: { done: false, got: 0, limit: 2 }, watchLive: { done: false, got: 0, limit: 30 } } },
+      { nick: "薯条配可乐", room_id: 5520917, medal_level: 19, live_status: 0, today_feed: 24, reach_free_limit: false, intimacy: 2900, next_intimacy: 3200,
+        tasks: { sendDanmu: { done: false, got: 0, limit: 3 }, like: { done: false, got: 0, limit: 2 }, watchLive: { done: false, got: 0, limit: 30 } } },
+    ],
+  },
+];
+
+const STATUS_META = {
+  pending: { color: "processing", label: "待办" },
+  done: { color: "success", label: "已完成" },
+  skipped: { color: "default", label: "已跳过" },
+};
+
+const ICONS = {
+  msg: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />',
+  like: '<path d="M7 10v12" /><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />',
+  eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" /><circle cx="12" cy="12" r="3" />',
+  check: '<path d="M20 6 9 17l-5-5" />',
+  "check-circle": '<circle cx="12" cy="12" r="9" /><path d="m8.5 12.5 2.5 2.5 5-5" />',
+  info: '<circle cx="12" cy="12" r="9" /><path d="M12 8h.01" /><path d="M12 12v4" />',
+  down: '<path d="m6 9 6 6 6-6" />',
+};
+
+const AVATAR_COLORS = [
+  ["#fff7e6", "#d46b08"],
+  ["#e6f4ff", "#1677ff"],
+  ["#e6fffb", "#13c2c2"],
+  ["#f9f0ff", "#722ed1"],
+  ["#fff0f6", "#eb2f96"],
+  ["#fff2e8", "#fa541c"],
+  ["#f0f5ff", "#2f54eb"],
+  ["#fcffe6", "#7cb305"],
+];
+
+const state = {
+  accountId: "a1",
+  status: "all",
+  live: "all",
+  keyword: "",
+  selected: new Set(),
+  running: new Set(),
+};
+
+function icon(name, size = 14) {
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
+}
+
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+}
+
+function avatarColor(nick) {
+  let hash = 0;
+  for (const ch of nick) hash = (hash * 31 + ch.codePointAt(0)) >>> 0;
+  return AVATAR_COLORS[hash % AVATAR_COLORS.length];
+}
+
+function activeAccount() {
+  return ACCOUNTS.find((account) => account.id === state.accountId);
+}
+
+function roomKey(account, room) {
+  return `${account.id}:${room.room_id}`;
+}
+
+function findRoom(key) {
+  const separator = key.indexOf(":");
+  const account = ACCOUNTS.find((item) => item.id === key.slice(0, separator));
+  const room = account && account.rooms.find((item) => String(item.room_id) === key.slice(separator + 1));
+  return { account, room };
+}
+
+// 与后端 pending_rooms 的过滤口径保持一致：已达免费上限视为完成，达到亲密度阈值视为跳过
+function roomStatus(room) {
+  if (room.reach_free_limit) return "done";
+  if (MIN_INTIMACY_THRESHOLD && room.today_feed >= MIN_INTIMACY_THRESHOLD) return "skipped";
+  if (TASKS.every((task) => !room.tasks[task.key] || room.tasks[task.key].done)) return "done";
+  return "pending";
+}
+
+// 弹幕只在未开播时发送，点赞与观看只在开播时执行
+function canRun(room, type) {
+  if (roomStatus(room) !== "pending") return false;
+  const progress = room.tasks[type];
+  if (!progress || progress.done) return false;
+  if (type === "sendDanmu") return room.live_status !== 1;
+  return room.live_status === 1;
+}
+
+function runnableTasks(room) {
+  return TASKS.filter((task) => canRun(room, task.key)).map((task) => task.key);
+}
+
+function allPendingRooms() {
+  const result = [];
+  for (const account of ACCOUNTS) {
+    for (const room of account.rooms) {
+      if (roomStatus(room) === "pending") result.push({ account, room });
+    }
+  }
+  return result;
+}
+
+function statusCounts(account) {
+  const counts = { all: account.rooms.length, pending: 0, done: 0, skipped: 0 };
+  for (const room of account.rooms) counts[roomStatus(room)] += 1;
+  return counts;
+}
+
+function renderRunAllButton() {
+  const hasRunnable = allPendingRooms().some(({ room }) => runnableTasks(room).length);
+  document.getElementById("runAllBtn").disabled = !hasRunnable;
+  document.getElementById("runAllWrap").dataset.tooltip = hasRunnable ? "执行所有直播间当前可执行的任务" : "当前没有可执行的任务";
+}
+
+function renderTabs() {
+  document.getElementById("tabs").innerHTML = ACCOUNTS.map((account) => {
+    const pending = statusCounts(account).pending;
+    const tip = pending ? `${account.name}：${pending} 个直播间待办` : `${account.name}：暂无待办`;
+    return `<div class="tab ${account.id === state.accountId ? "active" : ""}" role="tab" aria-selected="${account.id === state.accountId}" tabindex="0" data-account="${account.id}" data-tooltip="${escapeHtml(tip)}">
+      <span>${escapeHtml(account.name)}</span>
+      ${pending ? `<span class="badge-count">${pending}</span>` : ""}
+    </div>`;
+  }).join("");
+}
+
+function renderSegmented() {
+  const account = activeAccount();
+  const counts = statusCounts(account);
+  const liveCounts = {
+    all: account.rooms.length,
+    live: account.rooms.filter((room) => room.live_status === 1).length,
+    off: account.rooms.filter((room) => room.live_status !== 1).length,
+  };
+  const statusOptions = [
+    { key: "all", label: "全部", tip: "显示全部直播间" },
+    { key: "pending", label: "待办", tip: "只看待办的直播间" },
+    { key: "done", label: "已完成", tip: "只看已完成的直播间" },
+    { key: "skipped", label: "已跳过", tip: "只看已跳过的直播间" },
+  ];
+  const liveOptions = [
+    { key: "all", label: "全部", tip: "显示全部直播间" },
+    { key: "live", label: "直播中", tip: "只看正在开播的直播间" },
+    { key: "off", label: "未开播", tip: "只看未开播的直播间" },
+  ];
+  const renderOptions = (options, current, attr) => options.map((option) => `
+    <button type="button" class="segmented-item ${current === option.key ? "active" : ""}" data-${attr}="${option.key}" data-tooltip="${option.tip}">
+      ${option.label}<span class="count">${(attr === "status" ? counts : liveCounts)[option.key]}</span>
+    </button>`).join("");
+  document.getElementById("statusSegmented").innerHTML = renderOptions(statusOptions, state.status, "status");
+  document.getElementById("liveSegmented").innerHTML = renderOptions(liveOptions, state.live, "live");
+}
+
+function visibleRooms() {
+  const keyword = state.keyword.trim().toLowerCase();
+  return activeAccount().rooms.filter((room) => {
+    if (state.status !== "all" && roomStatus(room) !== state.status) return false;
+    if (state.live === "live" && room.live_status !== 1) return false;
+    if (state.live === "off" && room.live_status === 1) return false;
+    if (keyword && !room.nick.toLowerCase().includes(keyword) && !String(room.room_id).includes(keyword)) return false;
+    return true;
+  });
+}
+
+function ring(percent, stateClass) {
+  const offset = RING_CIRCUMFERENCE * (1 - Math.min(100, Math.max(0, percent)) / 100);
+  return `<span class="ring ${stateClass}">
+    <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+      <circle class="ring-track" cx="10" cy="10" r="8" />
+      <circle class="ring-bar" cx="10" cy="10" r="8" stroke-dasharray="${RING_CIRCUMFERENCE.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" />
+    </svg>
+  </span>`;
+}
+
+// 任务列只保留进度圈与进度文本，不可执行的原因仅放在悬浮提示里
+function taskCell(room, type) {
+  const progress = room.tasks[type];
+  const meta = TASKS.find((task) => task.key === type);
+  if (!progress) return `<span class="none">—</span>`;
+  const percent = progress.limit ? (progress.got / progress.limit) * 100 : 0;
+  let stateClass = "";
+  let hint = "";
+  if (progress.done) {
+    stateClass = "done";
+    hint = "已完成";
+  } else if (!canRun(room, type)) {
+    stateClass = "blocked";
+    hint = roomStatus(room) !== "pending" ? "该直播间已不执行任务" : type === "sendDanmu" ? "直播中暂停" : "待开播";
+  } else {
+    hint = "可执行";
+  }
+  const ringClass = percent === 0 ? `${stateClass} zero` : stateClass;
+  return `<span class="task ${stateClass}" data-tooltip="${meta.label} ${progress.got}/${progress.limit} · ${hint}">${ring(percent, ringClass)}<span class="task-num">${progress.got}/${progress.limit}</span></span>`;
+}
+
+function liveRoomUrl(room) {
+  return `https://live.bilibili.com/${room.room_id}`;
+}
+
+function rowHtml(account, room) {
+  const key = roomKey(account, room);
+  const status = roomStatus(room);
+  const selected = state.selected.has(key);
+  const [avatarBg, avatarFg] = avatarColor(room.nick);
+  const levelPercent = room.next_intimacy ? Math.min(100, Math.round((room.intimacy / room.next_intimacy) * 100)) : 0;
+  const levelTitle = `距下一级还需 ${(room.next_intimacy - room.intimacy).toLocaleString()} 亲密度`;
+  const feedPercent = Math.min(100, Math.round((room.today_feed / DAILY_FEED_MAX) * 100));
+  const runnable = runnableTasks(room);
+  const runningAll = state.running.has(`${key}:all`);
+  let actionCell = `<span class="none">—</span>`;
+  if (status === "pending") {
+    const disabled = runnable.length ? "" : "disabled";
+    const menuTip = runnable.length ? "选择要单独执行的任务" : "当前没有可执行的任务";
+    const runAllTip = runnable.length ? "执行该直播间所有可执行任务" : "当前没有可执行任务";
+    // 置灰按钮不响应鼠标事件，提示挂在外层包装上才能悬浮显示
+    const wrap = (tip, inner) => `<span class="btn-wrap" data-tooltip="${tip}">${inner}</span>`;
+    actionCell = `<div class="ops">
+      ${wrap(menuTip, `<button type="button" class="btn btn-sm" data-action="toggle-menu" data-room="${key}" ${disabled} aria-haspopup="menu" aria-expanded="false">执行${icon("down", 12)}</button>`)}
+      ${wrap(runAllTip, `<button type="button" class="btn btn-sm ${runningAll ? "loading" : ""}" data-action="run-all" data-room="${key}" ${disabled}>${runningAll ? `<span class="spin"></span>执行中` : "全部执行"}</button>`)}
+    </div>`;
+  }
+  const statusTip = status === "pending" ? "仍有任务未完成，等待执行" : status === "skipped" ? "今日亲密度已达阈值，跳过后续任务" : room.reach_free_limit ? "已达今日免费亲密度上限" : "今日任务已全部完成";
+  const feedTip = `今日亲密度 ${room.today_feed}/${DAILY_FEED_MAX}${room.reach_free_limit ? "，已达今日免费上限" : ""}`;
+  return `<tr data-room="${key}" class="${selected ? "selected" : ""}">
+    <td class="col-check">
+      <label class="checkbox">
+        <input type="checkbox" data-action="select" data-room="${key}" ${selected ? "checked" : ""} data-tooltip="选择该直播间" />
+        <span class="box">${icon("check", 10)}<span class="dash"></span></span>
+      </label>
+    </td>
+    <td>
+      <div class="anchor">
+        <span class="avatar" style="background: ${avatarBg}; color: ${avatarFg};">${escapeHtml(room.nick.slice(0, 1) || "?")}</span>
+        <div class="anchor-meta">
+          <div class="anchor-name" data-tooltip="${escapeHtml(room.nick)}">${escapeHtml(room.nick)}</div>
+          <a class="anchor-id mono room-link" href="${liveRoomUrl(room)}" target="_blank" rel="noopener noreferrer" data-tooltip="在新标签页打开直播间">${room.room_id}</a>
+        </div>
+      </div>
+    </td>
+    <td>
+      <div class="level" data-tooltip="${levelTitle}">
+        <div class="level-top"><span class="num">Lv.${room.medal_level}</span></div>
+        <span class="progress xs"><span style="width: ${levelPercent}%"></span></span>
+      </div>
+    </td>
+    <td>${room.live_status === 1 ? `<span class="status live" data-tooltip="正在直播"><span class="dot"></span>直播中</span>` : `<span class="status" data-tooltip="当前未开播"><span class="dot"></span>未开播</span>`}</td>
+    <td>
+      <div class="feed" data-tooltip="${feedTip}">
+        <span class="progress ${room.reach_free_limit ? "success" : ""}"><span style="width: ${feedPercent}%"></span></span>
+        <span class="feed-num ${room.reach_free_limit ? "done" : ""}">${room.reach_free_limit ? icon("check", 12) : ""}<span class="num">${room.today_feed}/${DAILY_FEED_MAX}</span></span>
+      </div>
+    </td>
+    <td>${taskCell(room, "sendDanmu")}</td>
+    <td>${taskCell(room, "like")}</td>
+    <td>${taskCell(room, "watchLive")}</td>
+    <td><span class="tag tag-${STATUS_META[status].color}" data-tooltip="${statusTip}">${STATUS_META[status].label}</span></td>
+    <td>${actionCell}</td>
+  </tr>`;
+}
+
+function emptyRow(colspan) {
+  return `<tr><td colspan="${colspan}">
+    <div class="empty">
+      <svg class="empty-illustration" viewBox="0 0 64 41" aria-hidden="true">
+        <g fill="none" fill-rule="evenodd" transform="translate(0 1)">
+          <ellipse cx="32" cy="33" rx="32" ry="7" fill="currentColor" opacity="0.6" />
+          <g fill-rule="nonzero" stroke="currentColor">
+            <path d="M55 12.76L44.854 1.258C44.367.474 43.656 0 42.907 0H21.073c-.749 0-1.46.474-1.947 1.257L9 12.761V22h46v-9.24z" />
+            <path d="M41.613 15.931c0-1.605.994-2.93 2.227-2.931H55v18.137C55 33.26 53.68 35 52.05 35h-40.1C10.32 35 9 33.259 9 31.137V13h11.16c1.233 0 2.227 1.323 2.227 2.928v.022c0 1.605 1.005 2.901 2.237 2.901h14.752c1.232 0 2.237-1.296 2.237-2.9v-.02z" fill="currentColor" opacity="0.15" />
+          </g>
+        </g>
+      </svg>
+      <div class="empty-title">暂无数据</div>
+      <div class="empty-desc">没有符合当前筛选条件的直播间</div>
+    </div>
+  </td></tr>`;
+}
+
+function renderTable() {
+  const account = activeAccount();
+  const rooms = visibleRooms();
+  const body = document.getElementById("tableBody");
+  body.innerHTML = rooms.length ? rooms.map((room) => rowHtml(account, room)).join("") : emptyRow(10);
+  document.getElementById("footerTotal").textContent = `共 ${rooms.length} 个直播间`;
+
+  const allSelected = rooms.length > 0 && rooms.every((room) => state.selected.has(roomKey(account, room)));
+  const someSelected = rooms.some((room) => state.selected.has(roomKey(account, room)));
+  const checkAll = document.getElementById("checkAll");
+  checkAll.checked = allSelected;
+  checkAll.indeterminate = !allSelected && someSelected;
+  checkAll.disabled = rooms.length === 0;
+  checkAll.dataset.tooltip = allSelected ? "取消全选" : "全选当前列表";
+}
+
+function renderBatchBar() {
+  const bar = document.getElementById("batchBar");
+  const count = state.selected.size;
+  bar.hidden = count === 0;
+  if (!count) return;
+  const running = state.running.size > 0;
+  bar.innerHTML = `
+    <span>已选 <span class="num">${count}</span> 项</span>
+    <span class="spacer"></span>
+    <button type="button" class="btn btn-sm ${running ? "loading" : ""}" data-action="batch-run" data-tooltip="执行所选直播间的全部可执行任务">${running ? `<span class="spin"></span>执行中` : "批量执行"}</button>
+    <button type="button" class="btn btn-link btn-sm" data-action="clear-selection" data-tooltip="清除当前选择">取消选择</button>`;
+}
+
+function render() {
+  closeMenu();
+  hideTooltip();
+  renderRunAllButton();
+  renderTabs();
+  renderSegmented();
+  renderTable();
+  renderBatchBar();
+}
+
+function toast(type, text) {
+  const wrap = document.getElementById("toastWrap");
+  const node = document.createElement("div");
+  node.className = `toast ${type}`;
+  node.setAttribute("role", "status");
+  node.innerHTML = icon(type === "success" ? "check-circle" : "info", 16) + `<span>${escapeHtml(text)}</span>`;
+  wrap.appendChild(node);
+  setTimeout(() => {
+    node.classList.add("leaving");
+    setTimeout(() => node.remove(), 200);
+  }, 3000);
+}
+
+function finishTask(room, type) {
+  const progress = room.tasks[type];
+  progress.done = true;
+  progress.got = progress.limit;
+}
+
+function runTask(key, type) {
+  const runningKey = `${key}:${type}`;
+  if (state.running.has(runningKey)) return;
+  state.running.add(runningKey);
+  render();
+  setTimeout(() => {
+    const { room } = findRoom(key);
+    if (room) {
+      finishTask(room, type);
+      toast("success", `「${room.nick}」${TASK_LABEL[type]}任务已完成`);
+    }
+    state.running.delete(runningKey);
+    render();
+  }, 900);
+}
+
+function runAllForRoom(key) {
+  const { room } = findRoom(key);
+  if (!room) return;
+  const tasks = runnableTasks(room);
+  if (!tasks.length) return;
+  const runningKey = `${key}:all`;
+  if (state.running.has(runningKey)) return;
+  state.running.add(runningKey);
+  render();
+  setTimeout(() => {
+    tasks.forEach((type) => finishTask(room, type));
+    state.running.delete(runningKey);
+    toast("success", `「${room.nick}」${tasks.length} 项任务已完成`);
+    render();
+  }, 1400);
+}
+
+function runBatch(keys) {
+  const targets = keys
+    .map((key) => ({ key, ...findRoom(key) }))
+    .filter(({ room }) => room && roomStatus(room) === "pending")
+    .map(({ key, room }) => ({ key, room, tasks: runnableTasks(room) }))
+    .filter((item) => item.tasks.length);
+  if (!targets.length) {
+    toast("info", "所选直播间暂无可执行任务");
+    return;
+  }
+  targets.forEach(({ key }) => state.running.add(`${key}:all`));
+  render();
+  const taskCount = targets.reduce((sum, item) => sum + item.tasks.length, 0);
+  setTimeout(() => {
+    targets.forEach(({ room, tasks }) => tasks.forEach((type) => finishTask(room, type)));
+    state.running.clear();
+    state.selected.clear();
+    toast("success", `已执行 ${targets.length} 个直播间，共 ${taskCount} 项任务`);
+    render();
+  }, 1800);
+}
+
+function runAllPending() {
+  runBatch(allPendingRooms().map(({ account, room }) => roomKey(account, room)));
+}
+
+// 下拉菜单挂在 body 上的固定定位层，避免被表格的横向滚动容器裁切
+let openMenuKey = null;
+
+function openMenu(key, anchor) {
+  closeMenu();
+  const { room } = findRoom(key);
+  if (!room) return;
+  const layer = document.getElementById("dropdownLayer");
+  layer.innerHTML = TASKS.map((task) => {
+    const progress = room.tasks[task.key];
+    let extra = "";
+    let disabled = true;
+    if (!progress) {
+      extra = "—";
+    } else if (progress.done) {
+      extra = "已完成";
+    } else if (canRun(room, task.key)) {
+      extra = `${progress.got}/${progress.limit}`;
+      disabled = false;
+    } else {
+      extra = task.key === "sendDanmu" ? "直播中暂停" : roomStatus(room) === "pending" ? "待开播" : "已跳过";
+    }
+    const attrs = disabled ? 'aria-disabled="true"' : `data-action="run" data-room="${key}" data-task="${task.key}"`;
+    return `<div class="menu-item ${disabled ? "disabled" : ""}" role="menuitem" ${attrs}>${icon(task.icon)}<span>${task.label}</span><span class="item-extra">${extra}</span></div>`;
+  }).join("");
+  layer.hidden = false;
+  const anchorRect = anchor.getBoundingClientRect();
+  const menuRect = layer.getBoundingClientRect();
+  const openUp = anchorRect.bottom + menuRect.height + 4 > window.innerHeight - 8;
+  const top = openUp ? anchorRect.top - menuRect.height - 4 : anchorRect.bottom + 4;
+  layer.style.setProperty("--origin", openUp ? "bottom" : "top");
+  layer.style.top = `${Math.max(8, top)}px`;
+  layer.style.left = `${Math.max(8, Math.min(anchorRect.right - menuRect.width, window.innerWidth - menuRect.width - 8))}px`;
+  anchor.setAttribute("aria-expanded", "true");
+  openMenuKey = key;
+}
+
+function closeMenu() {
+  const layer = document.getElementById("dropdownLayer");
+  layer.hidden = true;
+  layer.innerHTML = "";
+  openMenuKey = null;
+  document.querySelectorAll('[data-action="toggle-menu"][aria-expanded="true"]').forEach((el) => el.setAttribute("aria-expanded", "false"));
+}
+
+document.getElementById("tabs").addEventListener("click", (event) => {
+  const tab = event.target.closest("[data-account]");
+  if (!tab) return;
+  state.accountId = tab.dataset.account;
+  state.selected.clear();
+  render();
+});
+
+document.getElementById("tabs").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  const tab = event.target.closest("[data-account]");
+  if (!tab) return;
+  event.preventDefault();
+  tab.click();
+});
+
+document.getElementById("statusSegmented").addEventListener("click", (event) => {
+  const item = event.target.closest("[data-status]");
+  if (!item) return;
+  state.status = item.dataset.status;
+  render();
+});
+
+const searchInput = document.getElementById("searchInput");
+searchInput.addEventListener("input", () => {
+  state.keyword = searchInput.value;
+  document.getElementById("searchClear").hidden = !searchInput.value;
+  closeMenu();
+  renderTable();
+});
+
+document.getElementById("searchClear").addEventListener("click", () => {
+  searchInput.value = "";
+  searchInput.dispatchEvent(new Event("input"));
+  searchInput.focus();
+});
+
+document.getElementById("liveSegmented").addEventListener("click", (event) => {
+  const item = event.target.closest("[data-live]");
+  if (!item) return;
+  state.live = item.dataset.live;
+  closeMenu();
+  renderTable();
+});
+
+document.getElementById("tableBody").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-action]");
+  if (!button) return;
+  if (button.dataset.action === "toggle-menu") {
+    if (openMenuKey === button.dataset.room) closeMenu();
+    else openMenu(button.dataset.room, button);
+  }
+  if (button.dataset.action === "run-all") runAllForRoom(button.dataset.room);
+});
+
+document.getElementById("tableBody").addEventListener("change", (event) => {
+  const input = event.target.closest('input[data-action="select"]');
+  if (!input) return;
+  if (input.checked) state.selected.add(input.dataset.room);
+  else state.selected.delete(input.dataset.room);
+  closeMenu();
+  renderTable();
+  renderBatchBar();
+});
+
+document.getElementById("dropdownLayer").addEventListener("click", (event) => {
+  const item = event.target.closest('[data-action="run"]');
+  if (!item) return;
+  runTask(item.dataset.room, item.dataset.task);
+});
+
+document.getElementById("checkAll").addEventListener("change", (event) => {
+  const account = activeAccount();
+  for (const room of visibleRooms()) {
+    const key = roomKey(account, room);
+    if (event.target.checked) state.selected.add(key);
+    else state.selected.delete(key);
+  }
+  closeMenu();
+  renderTable();
+  renderBatchBar();
+});
+
+document.getElementById("batchBar").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-action]");
+  if (!button) return;
+  if (button.dataset.action === "batch-run") runBatch([...state.selected]);
+  if (button.dataset.action === "clear-selection") {
+    state.selected.clear();
+    renderTable();
+    renderBatchBar();
+  }
+});
+
+document.getElementById("runAllBtn").addEventListener("click", runAllPending);
+
+document.getElementById("refreshBtn").addEventListener("click", () => {
+  const iconEl = document.getElementById("refreshIcon");
+  iconEl.classList.add("spin-reload");
+  setTimeout(() => {
+    iconEl.classList.remove("spin-reload");
+    toast("success", "数据已刷新");
+    render();
+  }, 800);
+});
+
+document.getElementById("themeBtn").addEventListener("click", () => {
+  const root = document.documentElement;
+  root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+});
+
+document.getElementById("collapseBtn").addEventListener("click", () => {
+  const collapsed = document.getElementById("app").classList.toggle("collapsed");
+  const label = collapsed ? "展开侧栏" : "收起侧栏";
+  const button = document.getElementById("collapseBtn");
+  button.querySelector(".collapse-label").textContent = label;
+  button.dataset.tooltip = label;
+  button.setAttribute("aria-label", label);
+  hideTooltip();
+});
+
+document.querySelectorAll("[data-nav]").forEach((item) => {
+  item.addEventListener("click", (event) => {
+    event.preventDefault();
+    toast("info", `演示页面未包含「${item.dataset.nav}」`);
+  });
+});
+
+document.addEventListener("mousedown", (event) => {
+  if (!openMenuKey) return;
+  if (event.target.closest("#dropdownLayer") || event.target.closest('[data-action="toggle-menu"]')) return;
+  closeMenu();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeMenu();
+});
+
+document.addEventListener("scroll", closeMenu, true);
+
+for (const task of TASKS) {
+  document.getElementById(`th-${task.key}`).insertAdjacentHTML("afterbegin", icon(task.icon));
+}
+
+// 气泡提示统一由 data-tooltip 驱动，悬浮 0.1s 后显示，顶部空间不足时自动翻到下方
+const tooltipEl = document.getElementById("tooltip");
+let tooltipTimer = null;
+let tooltipTarget = null;
+
+function showTooltip(target) {
+  const text = target.dataset.tooltip;
+  if (!text) return;
+  tooltipEl.textContent = text;
+  // 入场动画会缩放元素，先关闭动画量好尺寸再定位
+  tooltipEl.classList.add("measuring");
+  tooltipEl.hidden = false;
+  const rect = target.getBoundingClientRect();
+  const tipRect = tooltipEl.getBoundingClientRect();
+  const gap = 8;
+  const placement = rect.top - tipRect.height - gap >= 8 ? "top" : "bottom";
+  const top = placement === "top" ? rect.top - tipRect.height - gap : rect.bottom + gap;
+  const left = Math.max(8, Math.min(rect.left + rect.width / 2 - tipRect.width / 2, window.innerWidth - tipRect.width - 8));
+  tooltipEl.dataset.placement = placement;
+  tooltipEl.style.top = `${Math.round(top)}px`;
+  tooltipEl.style.left = `${Math.round(left)}px`;
+  tooltipEl.style.setProperty("--arrow-left", `${Math.round(rect.left + rect.width / 2 - left)}px`);
+  tooltipEl.style.setProperty("--origin", placement === "top" ? "bottom center" : "top center");
+  tooltipEl.classList.remove("measuring");
+}
+
+function hideTooltip() {
+  clearTimeout(tooltipTimer);
+  tooltipTimer = null;
+  tooltipTarget = null;
+  tooltipEl.hidden = true;
+}
+
+function scheduleTooltip(target) {
+  clearTimeout(tooltipTimer);
+  tooltipTimer = setTimeout(() => showTooltip(target), 100);
+}
+
+document.addEventListener("mouseover", (event) => {
+  const target = event.target.closest("[data-tooltip]");
+  if (target === tooltipTarget) return;
+  hideTooltip();
+  if (!target) return;
+  // 侧栏展开时菜单项自带文字，收起后才用提示补充说明
+  if (target.matches(".menu-item") && !document.getElementById("app").classList.contains("collapsed")) return;
+  tooltipTarget = target;
+  scheduleTooltip(target);
+});
+
+document.addEventListener("mousedown", hideTooltip);
+document.addEventListener("scroll", hideTooltip, true);
+window.addEventListener("resize", hideTooltip);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") hideTooltip();
+});
+
+render();
+</script>
+</body>
+</html>

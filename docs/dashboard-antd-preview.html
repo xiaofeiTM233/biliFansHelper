@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>仪表盘 · 粉丝团任务助手（antd 规范预览）</title>
+<style>
+/* antd v5 darkAlgorithm 全局令牌 */
+:root {
+  color-scheme: dark;
+  --primary: #1668dc;
+  --primary-hover: #3c89e8;
+  --primary-active: #1554ad;
+  --primary-bg: #111a2c;
+  --primary-border: #15325b;
+  --success: #49aa19;
+  --success-bg: #162312;
+  --success-border: #274916;
+  --warning: #d89614;
+  --warning-bg: #2b2111;
+  --warning-border: #594214;
+  --error: #dc4446;
+  --error-hover: #e86e6b;
+  --error-bg: #2c1618;
+  --error-border: #5c2223;
+  --text: rgba(255, 255, 255, 0.85);
+  --text-2: rgba(255, 255, 255, 0.65);
+  --text-3: rgba(255, 255, 255, 0.45);
+  --text-4: rgba(255, 255, 255, 0.25);
+  --border: #424242;
+  --split: #303030;
+  --fill: rgba(255, 255, 255, 0.18);
+  --fill-2: rgba(255, 255, 255, 0.12);
+  --fill-3: rgba(255, 255, 255, 0.08);
+  --fill-4: rgba(255, 255, 255, 0.04);
+  --container: #141414;
+  --elevated: #1f1f1f;
+  --body-bg: #0a0a0a;
+  --table-head: #1d1d1d;
+  --seg-rest: rgba(255, 255, 255, 0.14);
+  /* 任务类型色：只在指代弹幕 / 点赞 / 观看时使用 */
+  --task-danmaku: #2f96f4;
+  --task-like: #b37feb;
+  --task-watch: #36cfc9;
+  /* 状态色：正常、进行中、警告、未开始，与任务类型色互不混用 */
+  --state-ok: #95de64;
+  --state-active: #ffc53d;
+  --state-warn: #ffa940;
+  --state-ok-bg: #1b2a12;
+  --state-active-bg: #2d2610;
+  --state-warn-bg: #2e1f0e;
+  --radius: 6px;
+  --radius-lg: 8px;
+  --radius-sm: 4px;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --shadow-2: 0 6px 16px 0 rgba(0, 0, 0, 0.32), 0 3px 6px -4px rgba(0, 0, 0, 0.48), 0 9px 28px 8px rgba(0, 0, 0, 0.2);
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font: 14px/1.5714 var(--font);
+  color: var(--text);
+  background: var(--body-bg);
+  -webkit-font-smoothing: antialiased;
+}
+[hidden] { display: none !important; }
+button { font-family: inherit; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--split); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--border); }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ===== Layout：与应用 shell 一致的深色控制台 ===== */
+.layout { display: flex; height: 100vh; overflow: hidden; }
+.sider {
+  width: 200px; flex-shrink: 0; display: flex; flex-direction: column;
+  background: var(--container); border-right: 1px solid var(--split);
+  transition: width 0.2s;
+}
+.layout.collapsed .sider { width: 80px; }
+.logo { height: 64px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 0 16px; overflow: hidden; }
+.layout.collapsed .logo { justify-content: center; padding: 0; }
+.logo-badge {
+  width: 28px; height: 28px; border-radius: 8px; background: var(--primary); color: #fff;
+  display: grid; place-items: center; flex-shrink: 0;
+}
+.logo-name { font-size: 16px; font-weight: 600; white-space: nowrap; }
+.layout.collapsed .logo-name { display: none; }
+.menu { flex: 1; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+.menu-item {
+  height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 12px;
+  border-radius: 8px; color: var(--text-2); cursor: pointer; white-space: nowrap;
+  transition: color 0.2s, background 0.2s;
+}
+.menu-item:hover { color: var(--text); }
+.menu-item.active { background: var(--primary); color: #fff; }
+.layout.collapsed .menu-item { justify-content: center; padding: 0; }
+.layout.collapsed .menu-item .menu-label { display: none; }
+.sider-trigger {
+  height: 48px; flex-shrink: 0; display: flex; align-items: center; gap: 10px;
+  padding: 0 16px; border-top: 1px solid var(--split); background: var(--elevated);
+  color: var(--text-2); cursor: pointer; white-space: nowrap;
+}
+.sider-trigger:hover { color: var(--text); }
+.layout.collapsed .sider-trigger { justify-content: center; padding: 0; }
+.layout.collapsed .sider-trigger .menu-label { display: none; }
+.layout.collapsed .sider-trigger svg { transform: rotate(180deg); }
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.header {
+  height: 64px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between;
+  padding: 0 24px; background: var(--container); border-bottom: 1px solid var(--split);
+}
+.header-title { font-size: 15px; font-weight: 600; }
+.header-right { display: inline-flex; align-items: center; gap: 12px; }
+.header-note { font-size: 12px; color: var(--text-3); }
+.content { flex: 1; overflow-y: auto; padding: 20px 28px; }
+.page { width: 100%; }
+
+/* ===== 页头：只保留操作按钮 ===== */
+.page-head {
+  display: flex; align-items: center; justify-content: flex-end; gap: 16px;
+  margin-bottom: 16px;
+}
+.page-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+
+/* ===== 基础控件 ===== */
+.btn {
+  height: 36px; padding: 0 18px; border-radius: var(--radius); font-size: 15px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: var(--container); border: 1px solid var(--border); color: var(--text);
+  cursor: pointer; transition: all 0.2s; white-space: nowrap;
+}
+.btn:hover { color: var(--primary-hover); border-color: var(--primary-hover); }
+.btn:active { color: var(--primary-active); border-color: var(--primary-active); }
+.btn-primary { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.04); }
+.btn-primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); color: #fff; }
+.btn-primary:active { background: var(--primary-active); border-color: var(--primary-active); }
+.btn-link {
+  padding: 0; border: none; background: transparent; color: var(--primary-hover);
+  cursor: pointer; font-size: 14px; display: inline-flex; align-items: center; gap: 4px;
+}
+.btn-link:hover { opacity: 0.8; }
+.btn .spinner {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.3); border-top-color: var(--primary-hover);
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.btn:disabled { cursor: not-allowed; opacity: 0.65; }
+
+.tag {
+  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px;
+  font-size: 12px; line-height: 20px; border-radius: var(--radius-sm);
+  background: var(--fill-4); border: 1px solid var(--border); color: var(--text);
+  white-space: nowrap;
+}
+.tag-success { background: var(--success-bg); border-color: var(--success-border); color: var(--success); }
+.tag-processing { background: var(--primary-bg); border-color: var(--primary-border); color: var(--primary-hover); }
+
+/* ===== 进度条 ===== */
+.bar { height: 8px; border-radius: 4px; background: var(--fill-2); overflow: hidden; }
+.bar > i { display: block; height: 100%; border-radius: 4px; }
+.bar.thin { height: 6px; border-radius: 3px; }
+.bar.thin > i { border-radius: 3px; }
+
+/* ===== 小尺寸分段进度：一条连续细条，按状态切换色段 ===== */
+.seg { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--fill-2); margin: 8px 0 6px; }
+.seg i { display: block; height: 100%; }
+
+/* ===== KPI 条 ===== */
+.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+.kpi {
+  background: var(--container); border: 1px solid var(--split); border-radius: var(--radius-lg);
+  padding: 18px 24px; display: flex; flex-direction: column; gap: 1px; min-width: 0;
+  cursor: pointer; transition: border-color 0.2s, box-shadow 0.2s;
+}
+.kpi:hover, .kpi:focus-visible { border-color: var(--primary-hover); box-shadow: 0 0 0 2px rgba(22, 104, 220, 0.18); outline: none; }
+.kpi-kicker { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.kpi-more { font-size: 13px; color: var(--text-4); transition: color 0.2s; white-space: nowrap; }
+.kpi:hover .kpi-more, .kpi:focus-visible .kpi-more { color: var(--primary-hover); }
+.kpi-label { font-size: 16px; font-weight: 500; color: var(--text-2); line-height: 24px; }
+.kpi-value {
+  font-size: 34px; font-weight: 600; line-height: 42px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.kpi-value.accent { color: var(--primary-hover); }
+.kpi-value .kpi-unit { font-size: 16px; font-weight: 400; color: var(--text-3); margin-left: 3px; }
+.kpi-sub {
+  margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--text-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.kpi-legend { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; }
+.kpi-legend:last-child { margin-right: 0; }
+.kpi-legend i { width: 10px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+.kpi-legend i.legend-rest { background: var(--seg-rest); border: 1px solid var(--text-4); box-sizing: border-box; }
+
+/* ===== 主网格 ===== */
+.main-grid { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+
+.card { background: var(--container); border: 1px solid var(--split); border-radius: var(--radius-lg); min-width: 0; }
+.card-head {
+  min-height: 52px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 24px; border-bottom: 1px solid var(--split);
+}
+.card-title { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 600; min-width: 0; }
+.card-extra { font-size: 13px; color: var(--text-3); display: flex; align-items: center; gap: 8px; white-space: nowrap; flex-shrink: 0; }
+.acct-medal-link { color: var(--text-3); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; transition: color 0.2s; }
+.acct-medal-link:hover { color: var(--primary-hover); }
+.acct-medal-link svg { flex-shrink: 0; }
+.card-body { padding: 16px 24px; }
+.card-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 24px; border-top: 1px solid var(--split);
+  font-size: 13px; color: var(--text-3);
+}
+
+/* ===== 账号卡片：左侧今日总进度圈，右侧任务进度条列表 ===== */
+.acct-card { display: flex; flex-direction: column; }
+.acct-body { flex: 1; display: flex; align-items: center; gap: 36px; padding: 16px 24px; }
+.avatar {
+  width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 14px; font-weight: 600; flex-shrink: 0; color: #fff;
+}
+.acct-name { font-size: 18px; font-weight: 600; }
+.acct-uid { font-size: 13px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; display: inline-block; }
+
+/* ===== 进度圈（仅今日总进度，下方不再重复文字） ===== */
+.ring-overview { width: 160px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+.ring { position: relative; display: inline-grid; place-items: center; flex-shrink: 0; }
+.ring svg { display: block; }
+.ring-center {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; line-height: 1;
+}
+
+/* ===== 任务进度条 ===== */
+.task-panel { flex: 1; min-width: 0; border-left: 1px solid var(--split); padding-left: 36px; }
+.task-list { display: flex; flex-direction: column; }
+.task-row {
+  display: grid; grid-template-columns: 84px 60px minmax(80px, 1fr) minmax(0, auto);
+  align-items: center; gap: 16px; padding: 18px 0;
+  border-bottom: 1px solid var(--split);
+}
+.task-row:last-child { border-bottom: none; padding-bottom: 0; }
+.task-name { display: inline-flex; align-items: center; gap: 8px; font-size: 16px; white-space: nowrap; }
+.task-count { font-size: 15px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.task-meta { font-size: 14px; color: var(--text-3); white-space: nowrap; text-align: right; }
+.meta-item + .meta-item { margin-left: 14px; }
+.meta-item b { font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+/* ===== 最近日志 ===== */
+.log-list { display: flex; flex-direction: column; }
+.log-row {
+  display: flex; align-items: baseline; gap: 12px; padding: 6px 0;
+  border-bottom: 1px solid var(--split); font-size: 14px; min-width: 0;
+}
+.log-row:last-child { border-bottom: none; padding-bottom: 0; }
+.log-row:first-child { padding-top: 0; }
+.log-time { width: 68px; flex-shrink: 0; font-family: var(--mono); font-size: 13px; color: var(--text-3); }
+.log-msg { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ===== 详情弹窗 ===== */
+.modal-mask {
+  position: fixed; inset: 0; z-index: 100; background: rgba(0, 0, 0, 0.45);
+  display: flex; align-items: flex-start; justify-content: center; padding: 80px 16px 16px;
+}
+.modal {
+  width: 640px; max-width: 100%; max-height: calc(100vh - 120px); display: flex; flex-direction: column;
+  background: var(--elevated); border-radius: var(--radius-lg); box-shadow: var(--shadow-2);
+  animation: modal-in 0.18s ease-out;
+}
+@keyframes modal-in { from { opacity: 0; transform: translateY(-12px); } to { opacity: 1; transform: none; } }
+.modal-head { position: relative; padding: 20px 24px 0; flex-shrink: 0; }
+.modal-title { font-size: 16px; font-weight: 600; }
+.modal-desc { margin-top: 4px; font-size: 13px; color: var(--text-3); }
+.modal-close {
+  position: absolute; top: 16px; right: 16px; width: 28px; height: 28px;
+  border: none; background: transparent; color: var(--text-3); cursor: pointer;
+  display: grid; place-items: center; border-radius: var(--radius-sm);
+}
+.modal-close:hover { color: var(--text); background: var(--fill-3); }
+.modal-body { padding: 16px 24px; overflow-y: auto; }
+.modal-foot { padding: 12px 24px 20px; display: flex; justify-content: flex-end; gap: 8px; flex-shrink: 0; }
+.detail-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
+.detail-sum.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.detail-stat { background: var(--fill-4); border: 1px solid var(--split); border-radius: var(--radius); padding: 10px 12px; min-width: 0; }
+.detail-stat .n { font-size: 22px; font-weight: 600; line-height: 28px; font-variant-numeric: tabular-nums; }
+.detail-stat .n small { font-size: 12px; font-weight: 400; color: var(--text-3); margin-left: 4px; }
+.detail-stat .t { display: inline-flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.detail-stat .t i { width: 8px; height: 8px; border-radius: 2px; }
+.detail-stat .t i.legend-rest { background: var(--seg-rest); border: 1px solid var(--text-4); box-sizing: border-box; }
+.detail-sec-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 8px; font-size: 14px; font-weight: 600; }
+.detail-sec-title span { font-size: 12px; font-weight: 400; color: var(--text-3); }
+table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tbl th {
+  position: sticky; top: 0; background: var(--table-head); text-align: left; font-weight: 600; color: var(--text);
+  padding: 9px 12px; border-bottom: 1px solid var(--split); white-space: nowrap;
+}
+.tbl td { padding: 9px 12px; border-bottom: 1px solid var(--split); vertical-align: middle; font-variant-numeric: tabular-nums; }
+.tbl tbody tr:last-child td { border-bottom: none; }
+.tbl tbody tr:hover { background: var(--fill-4); }
+.tbl .r { text-align: right; }
+.tbl .muted { color: var(--text-3); }
+.tbl .name { display: inline-flex; align-items: center; gap: 8px; }
+.tbl .name i { width: 6px; height: 6px; border-radius: 50%; }
+.tbl-scroll { border: 1px solid var(--split); border-radius: var(--radius); max-height: 300px; overflow-y: auto; margin-bottom: 16px; }
+.tbl .pill { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 10px; font-size: 12px; background: var(--fill-3); color: var(--text-2); white-space: nowrap; }
+.tbl .pill.live { background: var(--state-active-bg); color: var(--state-active); }
+.tbl .pill.done { background: var(--state-ok-bg); color: var(--state-ok); }
+.tbl .pill.warn { background: var(--state-warn-bg); color: var(--state-warn); }
+.tbl .pill.rest { background: var(--fill-3); color: var(--text-3); }
+
+/* ===== 全局提示 ===== */
+.messages { position: fixed; top: 24px; left: 50%; transform: translateX(-50%); z-index: 200; display: flex; flex-direction: column; gap: 8px; align-items: center; }
+.message {
+  display: inline-flex; align-items: center; gap: 8px; padding: 9px 12px;
+  background: var(--elevated); border-radius: var(--radius-lg); box-shadow: var(--shadow-2);
+  font-size: 14px; animation: msg-in 0.2s ease-out;
+}
+@keyframes msg-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+.message.out { opacity: 0; transform: translateY(-8px); transition: all 0.2s; }
+.message svg { flex-shrink: 0; }
+
+.preview-note {
+  position: fixed; right: 16px; bottom: 16px; z-index: 50;
+  font-size: 12px; color: var(--text-3); padding: 4px 10px;
+  background: var(--container); border: 1px solid var(--split); border-radius: var(--radius-sm);
+}
+
+@media (max-width: 1200px) {
+  .main-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 900px) {
+  .sider { display: none; }
+  .content { padding: 16px; }
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .acct-body { flex-direction: column; align-items: stretch; gap: 16px; }
+  .ring-overview { width: auto; }
+  .task-panel { border-left: none; padding-left: 0; border-top: 1px solid var(--split); padding-top: 16px; }
+  .task-row { grid-template-columns: 72px 52px 1fr; }
+  .task-meta { grid-column: 1 / -1; text-align: left; }
+}
+@media (max-width: 520px) {
+  .kpi-grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+<div class="layout" id="layout">
+  <aside class="sider">
+    <div class="logo">
+      <span class="logo-badge">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.8-5.4 2.8 1-6L3.3 9.4l6-.9z"/></svg>
+      </span>
+      <span class="logo-name">粉丝团任务助手</span>
+    </div>
+    <nav class="menu">
+      <div class="menu-item active" data-nav="dashboard">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.5"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.5"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.5"/></svg>
+        <span class="menu-label">仪表盘</span>
+      </div>
+      <div class="menu-item" data-nav="tasks">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h6"/></svg>
+        <span class="menu-label">任务面板</span>
+      </div>
+      <div class="menu-item" data-nav="settings">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span class="menu-label">设置</span>
+      </div>
+    </nav>
+    <div class="sider-trigger" id="siderTrigger">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      <span class="menu-label">收起菜单</span>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="header">
+      <span class="header-title">仪表盘</span>
+      <span class="header-right">
+        <span class="tag tag-success">● 服务正常</span>
+        <span class="header-note">自动刷新已开启</span>
+      </span>
+    </header>
+
+    <main class="content" id="content">
+      <div class="page">
+        <div class="page-head">
+          <div class="page-actions">
+            <button class="btn" id="refreshBtn" type="button">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+              <span>刷新</span>
+            </button>
+            <button class="btn btn-primary" type="button" data-open-tasks>任务面板</button>
+          </div>
+        </div>
+
+        <!-- 核心指标 -->
+        <section class="kpi-grid" aria-label="核心指标">
+          <div class="kpi" tabindex="0" role="button" data-detail="live" aria-haspopup="dialog" title="点击查看直播状态详情">
+            <div class="kpi-kicker"><div class="kpi-label">直播状态</div><span class="kpi-more">详情 ›</span></div>
+            <div class="kpi-value">4<span class="kpi-unit">/ 32</span></div>
+            <div class="seg" role="img" aria-label="直播中 4 · 未开播 28"><i style="width:12.5%;background:var(--state-active)"></i><i style="width:87.5%;background:var(--seg-rest)"></i></div>
+            <div class="kpi-sub"><span class="kpi-legend"><i style="background:var(--state-active)"></i>直播中 4</span><span class="kpi-legend"><i class="legend-rest"></i>未开播 28</span></div>
+          </div>
+          <div class="kpi" tabindex="0" role="button" data-detail="progress" aria-haspopup="dialog" title="点击查看任务进度详情">
+            <div class="kpi-kicker"><div class="kpi-label">任务进度</div><span class="kpi-more">详情 ›</span></div>
+            <div class="kpi-value">20<span class="kpi-unit">/ 30</span></div>
+            <div class="seg" role="img" aria-label="已完成 20 · 进行中 6 · 未开始 4"><i style="width:66.7%;background:var(--state-ok)"></i><i style="width:20%;background:var(--state-active)"></i><i style="width:13.3%;background:var(--seg-rest)"></i></div>
+            <div class="kpi-sub"><span class="kpi-legend"><i style="background:var(--state-ok)"></i>已完成 20</span><span class="kpi-legend"><i style="background:var(--state-active)"></i>进行中 6</span><span class="kpi-legend"><i class="legend-rest"></i>未开始 4</span></div>
+          </div>
+          <div class="kpi" tabindex="0" role="button" data-detail="dist" aria-haspopup="dialog" title="点击查看任务分布详情">
+            <div class="kpi-kicker"><div class="kpi-label">任务分布</div><span class="kpi-more">详情 ›</span></div>
+            <div class="kpi-value">680<span class="kpi-unit">点</span></div>
+            <div class="seg" role="img" aria-label="弹幕 260 · 点赞 200 · 观看 220"><i style="width:38.2%;background:var(--task-danmaku)"></i><i style="width:29.4%;background:var(--task-like)"></i><i style="width:32.4%;background:var(--task-watch)"></i></div>
+            <div class="kpi-sub"><span class="kpi-legend"><i style="background:var(--task-danmaku)"></i>弹幕 260</span><span class="kpi-legend"><i style="background:var(--task-like)"></i>点赞 200</span><span class="kpi-legend"><i style="background:var(--task-watch)"></i>观看 220</span></div>
+          </div>
+          <div class="kpi" tabindex="0" role="button" data-detail="medal" aria-haspopup="dialog" title="点击查看勋章状态详情">
+            <div class="kpi-kicker"><div class="kpi-label">勋章状态</div><span class="kpi-more">详情 ›</span></div>
+            <div class="kpi-value">27<span class="kpi-unit">/ 32</span></div>
+            <div class="seg" role="img" aria-label="点亮 27 · 半灰 3 · 全灰 2"><i style="width:84.4%;background:var(--state-ok)"></i><i style="width:9.4%;background:var(--state-warn)"></i><i style="width:6.2%;background:var(--seg-rest)"></i></div>
+            <div class="kpi-sub"><span class="kpi-legend"><i style="background:var(--state-ok)"></i>点亮 27</span><span class="kpi-legend"><i style="background:var(--state-warn)"></i>半灰 3</span><span class="kpi-legend"><i class="legend-rest"></i>全灰 2</span></div>
+          </div>
+        </section>
+
+        <!-- 主体：左账号进度 / 右调度、日志 -->
+        <div class="main-grid">
+          <article class="card acct-card">
+            <div class="card-head">
+              <div class="card-title">
+                <span class="avatar" style="background:#3b5bdb">月</span>
+                <span class="acct-name">月见_夜</span>
+                <span class="acct-uid">uid 12345678</span>
+              </div>
+              <div class="card-extra"><a class="acct-medal-link" href="https://live.bilibili.com/p/html/live-fansmedal-wall/?tid=646195980#/view-wall" target="_blank" rel="noopener noreferrer" title="在 B 站查看粉丝勋章墙">32 个牌子<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/></svg></a></div>
+            </div>
+            <div class="card-body acct-body">
+              <div class="ring-overview">
+                <div class="ring" data-ring="75.6" data-size="160" data-stroke="9" data-color="#95de64"></div>
+              </div>
+              <div class="task-panel">
+              <div class="task-list">
+                <div class="task-row">
+                  <span class="task-name"><i class="dot" style="background:var(--task-danmaku)"></i>弹幕</span>
+                  <span class="task-count">26/30</span>
+                  <div class="bar thin"><i style="width:86.7%;background:var(--task-danmaku)"></i></div>
+                  <span class="task-meta"><span class="meta-item">未完成 <b>4</b> 个</span><span class="meta-item">执行 <b>12</b> 轮</span></span>
+                </div>
+                <div class="task-row">
+                  <span class="task-name"><i class="dot" style="background:var(--task-like)"></i>点赞</span>
+                  <span class="task-count">20/30</span>
+                  <div class="bar thin"><i style="width:66.7%;background:var(--task-like)"></i></div>
+                  <span class="task-meta"><span class="meta-item">未完成 <b>10</b> 个</span><span class="meta-item">执行 <b>8</b> 轮</span></span>
+                </div>
+                <div class="task-row">
+                  <span class="task-name"><i class="dot" style="background:var(--task-watch)"></i>观看</span>
+                  <span class="task-count">22/30</span>
+                  <div class="bar thin"><i style="width:73.3%;background:var(--task-watch)"></i></div>
+                  <span class="task-meta"><span class="meta-item">未完成 <b>8</b> 个</span><span class="meta-item">执行 <b>3</b> 轮</span></span>
+                </div>
+                <div class="task-row">
+                  <span class="task-name"><i class="dot" style="background:var(--state-ok)"></i>任务</span>
+                  <span class="task-count">68/90</span>
+                  <div class="bar thin"><i style="width:75.6%;background:var(--state-ok)"></i></div>
+                  <span class="task-meta"><span class="meta-item">剩余 <b>22</b> 个任务</span></span>
+                </div>
+              </div>
+              </div>
+            </div>
+            <div class="card-foot">
+              <span>今日已执行 23 次任务，获取亲密度 680 点</span>
+              <button class="btn-link" type="button" data-open-tasks>查看任务面板 →</button>
+            </div>
+          </article>
+
+          <section class="card">
+            <div class="card-head">
+              <div class="card-title">最近日志</div>
+              <div class="card-extra"><button class="btn-link" type="button" data-open-logs>全部日志</button></div>
+            </div>
+            <div class="card-body">
+              <div class="log-list">
+                <div class="log-row" title="月见_夜 · 星野_Official 弹幕发送 5 条">
+                  <span class="log-time" data-log-ago="12">--:--:--</span>
+                  <span class="log-msg">月见_夜 · 星野_Official 弹幕发送 5 条</span>
+                </div>
+                <div class="log-row" title="月见_夜 开始观看 星野_Official">
+                  <span class="log-time" data-log-ago="46">--:--:--</span>
+                  <span class="log-msg">月见_夜 开始观看 星野_Official</span>
+                </div>
+                <div class="log-row" title="月见_夜 · 花玲_Official 点赞 3/5 轮">
+                  <span class="log-time" data-log-ago="141">--:--:--</span>
+                  <span class="log-msg">月见_夜 · 花玲_Official 点赞 3/5 轮</span>
+                </div>
+                <div class="log-row" title="月见_夜 · 星野_Official 任务面板已刷新">
+                  <span class="log-time" data-log-ago="273">--:--:--</span>
+                  <span class="log-msg">月见_夜 · 星野_Official 任务面板已刷新</span>
+                </div>
+                <div class="log-row" title="月见_夜 · 花玲_Official 弹幕发送 5 条">
+                  <span class="log-time" data-log-ago="366">--:--:--</span>
+                  <span class="log-msg">月见_夜 · 花玲_Official 弹幕发送 5 条</span>
+                </div>
+                <div class="log-row" title="月见_夜 · 星野_Official 观看心跳已上报">
+                  <span class="log-time" data-log-ago="520">--:--:--</span>
+                  <span class="log-msg">月见_夜 · 星野_Official 观看心跳已上报</span>
+                </div>
+                <div class="log-row" title="月见_夜 · 花玲_Official 点赞 5/5 轮">
+                  <span class="log-time" data-log-ago="708">--:--:--</span>
+                  <span class="log-msg">月见_夜 · 花玲_Official 点赞 5/5 轮</span>
+                </div>
+                <div class="log-row" title="月见_夜 · 星野_Official 任务面板已刷新">
+                  <span class="log-time" data-log-ago="851">--:--:--</span>
+                  <span class="log-msg">月见_夜 · 星野_Official 任务面板已刷新</span>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- KPI 详情弹窗：内容按所点卡片动态填充 -->
+<div class="modal-mask" id="detailModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <div class="modal-head">
+      <div class="modal-title" id="detailTitle"></div>
+      <div class="modal-desc" id="detailDesc"></div>
+      <button class="modal-close" data-close aria-label="关闭"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="modal-body" id="detailBody"></div>
+    <div class="modal-foot">
+      <button class="btn" data-close type="button">关闭</button>
+      <button class="btn btn-primary" type="button" data-open-tasks>前往任务面板</button>
+    </div>
+  </div>
+</div>
+
+<div class="messages" id="messages"></div>
+<div class="preview-note">预览稿 · 演示数据，非真实配置</div>
+
+<script>
+(function () {
+  "use strict";
+  var messages = document.getElementById("messages");
+
+  function pad(n) { return String(n).padStart(2, "0"); }
+  function clock(d) { return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()); }
+
+  function message(type, text) {
+    var icons = {
+      success: '<svg viewBox="0 0 24 24" width="16" height="16" fill="#49aa19"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>',
+      info: '<svg viewBox="0 0 24 24" width="16" height="16" fill="#1668dc"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>'
+    };
+    var el = document.createElement("div");
+    el.className = "message";
+    el.innerHTML = (icons[type] || icons.info) + "<span></span>";
+    el.querySelector("span").textContent = text;
+    messages.appendChild(el);
+    setTimeout(function () {
+      el.classList.add("out");
+      setTimeout(function () { el.remove(); }, 220);
+    }, 2400);
+  }
+
+  /* 用 SVG 描边绘制 antd 风格进度圈：dashboard 为 270° 弧 */
+  function buildRings() {
+    document.querySelectorAll(".ring[data-ring]").forEach(function (el) {
+      var percent = Math.max(0, Math.min(100, Number(el.dataset.ring) || 0));
+      var size = Number(el.dataset.size) || 96;
+      var stroke = Number(el.dataset.stroke) || 6;
+      var color = el.dataset.color || "#1668dc";
+      var c = size / 2;
+      var r = (size - stroke) / 2;
+      var circ = 2 * Math.PI * r;
+      var arcRatio = 0.75;
+      var trackDash = (circ * arcRatio).toFixed(2) + " " + (circ * (1 - arcRatio)).toFixed(2);
+      var fillDash = (circ * arcRatio * percent / 100).toFixed(2) + " " + circ.toFixed(2);
+      var rotate = "rotate(135 " + c + " " + c + ")";
+      var svg =
+        '<svg width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + " " + size + '" role="img" aria-label="' + Math.round(percent) + '%">' +
+        '<circle cx="' + c + '" cy="' + c + '" r="' + r + '" fill="none" stroke="rgba(255,255,255,0.1)" stroke-width="' + stroke + '" stroke-dasharray="' + trackDash + '" transform="' + rotate + '" />' +
+        '<circle cx="' + c + '" cy="' + c + '" r="' + r + '" fill="none" stroke="' + color + '" stroke-width="' + stroke + '" stroke-linecap="round" stroke-dasharray="' + fillDash + '" transform="' + rotate + '" />' +
+        "</svg>";
+      el.insertAdjacentHTML("afterbegin", svg);
+      var center = document.createElement("span");
+      center.className = "ring-center";
+      center.textContent = Math.round(percent) + "%";
+      center.style.fontSize = Math.round(size * 0.165) + "px";
+      el.appendChild(center);
+    });
+  }
+
+  /* 刷新时更新日志时间 */
+  function stampTimes(now) {
+    document.querySelectorAll("[data-log-ago]").forEach(function (el) {
+      var t = new Date(now.getTime() - Number(el.dataset.logAgo) * 1000);
+      el.textContent = clock(t);
+    });
+  }
+
+  var refreshing = false;
+  function refresh() {
+    if (refreshing) return;
+    refreshing = true;
+    var btn = document.getElementById("refreshBtn");
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span><span>刷新中</span>';
+    setTimeout(function () {
+      refreshing = false;
+      btn.disabled = false;
+      btn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg><span>刷新</span>';
+      stampTimes(new Date());
+      message("success", "数据已刷新");
+    }, 600);
+  }
+
+  /* KPI 详情弹窗：每张卡片对应一份摘要格与一张明细表 */
+  var DETAIL = {
+    live: {
+      title: "直播状态",
+      desc: "32 个勋章对应房间的开播情况，每 5 秒刷新",
+      stats: [
+        { n: 4, u: "个", t: "直播中", c: "#ffc53d" },
+        { n: 28, u: "个", t: "未开播", c: "legend-rest" }
+      ],
+      section: "开播中的房间",
+      hint: "点赞与观看仅对开播房间执行",
+      head: ["房间", "主播 uid", "今日亲密度", "状态"],
+      rows: [
+        ["星野_Official", "87654321", "18 / 30", "live", "直播中"],
+        ["花玲_Official", "22334455", "12 / 30", "live", "直播中"],
+        ["泠鸢yousa", "33445566", "30 / 30", "live", "直播中"],
+        ["祖娅纳惜", "44556677", "6 / 30", "live", "直播中"]
+      ]
+    },
+    progress: {
+      title: "任务进度",
+      desc: "按房间统计今日弹幕、点赞、观看三项任务的完成情况，满级勋章不计",
+      stats: [
+        { n: 20, u: "个", t: "已完成", c: "#95de64" },
+        { n: 6, u: "个", t: "进行中", c: "#ffc53d" },
+        { n: 4, u: "个", t: "未开始", c: "legend-rest" }
+      ],
+      section: "进行中的房间",
+      hint: "已完成 20 个未列出",
+      head: ["房间", "弹幕", "点赞", "观看"],
+      rows: [
+        ["月见_夜", "done", "done", "part"],
+        ["白咲铃_Official", "done", "part", "done"],
+        ["花玲_Official", "part", "done", "done"],
+        ["泠鸢yousa", "done", "done", "part"],
+        ["祖娅纳惜", "part", "done", "done"],
+        ["小柔Channel", "done", "part", "done"]
+      ]
+    },
+    dist: {
+      title: "任务分布",
+      desc: "今日已完成任务折算的亲密度，每个房间每类任务满额 10 点",
+      stats: [
+        { n: 260, u: "点", t: "弹幕", c: "#2f96f4" },
+        { n: 200, u: "点", t: "点赞", c: "#b37feb" },
+        { n: 220, u: "点", t: "观看", c: "#36cfc9" }
+      ],
+      section: "按任务类型",
+      hint: "满额 300 点 / 类",
+      head: ["任务类型", "已完成房间", "待做房间", "今日执行", "亲密度"],
+      rows: [
+        ["弹幕", "26", "4", "12 次 · 36 条", "260 点"],
+        ["点赞", "20", "10", "8 次", "200 点"],
+        ["观看", "22", "8", "3 次", "220 点"]
+      ]
+    },
+    medal: {
+      title: "勋章状态",
+      desc: "32 个勋章的点亮情况，全灰勋章跳过所有任务",
+      stats: [
+        { n: 27, u: "个", t: "点亮", c: "#95de64" },
+        { n: 3, u: "个", t: "半灰", c: "#ffa940" },
+        { n: 2, u: "个", t: "全灰", c: "legend-rest" }
+      ],
+      section: "非正常点亮的勋章",
+      hint: "点亮 27 个未列出",
+      head: ["房间", "等级", "储值", "状态"],
+      rows: [
+        ["白咲铃_Official", "Lv.18", "已存 120", "warn", "半灰"],
+        ["小柔Channel", "Lv.9", "未存", "warn", "半灰"],
+        ["祖娅纳惜", "Lv.21", "已存 60", "warn", "半灰"],
+        ["某不知名主播", "Lv.3", "储值已满", "rest", "全灰"],
+        ["已停播的房间", "Lv.1", "未存", "rest", "全灰"]
+      ]
+    }
+  };
+  var TASK_PILL = { done: ["已完成", "done"], part: ["进行中", "live"] };
+
+  function renderDetail(key) {
+    var d = DETAIL[key];
+    if (!d) return;
+    document.getElementById("detailTitle").textContent = d.title;
+    document.getElementById("detailDesc").textContent = d.desc;
+
+    var html = '<div class="detail-sum' + (d.stats.length === 2 ? " two" : "") + '">';
+    d.stats.forEach(function (s) {
+      // c 为色值时直接作背景，为类名时交给样式表上色并保留描边
+      var swatch = s.c.indexOf("#") === 0 ? ' style="background:' + s.c + '"' : ' class="' + s.c + '"';
+      html += '<div class="detail-stat"><div class="n">' + s.n + "<small>" + s.u + '</small></div><div class="t"><i' + swatch + '></i>' + s.t + "</div></div>";
+    });
+    html += "</div>";
+    html += '<div class="detail-sec-title">' + d.section + "<span>" + d.hint + "</span></div>";
+    html += '<div class="tbl-scroll"><table class="tbl"><thead><tr>';
+    d.head.forEach(function (h) { html += "<th>" + h + "</th>"; });
+    html += "</tr></thead><tbody>";
+    d.rows.forEach(function (r) {
+      html += "<tr>";
+      r.forEach(function (cell, i) {
+        var last = i === r.length - 1;
+        if (key === "progress" && i > 0) {
+          var p = TASK_PILL[cell];
+          html += '<td><span class="pill ' + p[1] + '">' + p[0] + "</span></td>";
+        } else if ((key === "live" || key === "medal") && i > 0 && last) {
+          // 数据行倒数第二格存的是状态色 key，不单独成列，只用于给最后一格的标签上色
+          html += '<td><span class="pill ' + r[r.length - 2] + '">' + cell + "</span></td>";
+        } else if (key === "live" || key === "medal") {
+          if (last || i !== r.length - 2) html += "<td>" + cell + "</td>";
+        } else if (key === "dist" && i > 0) {
+          html += '<td class="r">' + cell + "</td>";
+        } else {
+          html += "<td>" + cell + "</td>";
+        }
+      });
+      html += "</tr>";
+    });
+    html += "</tbody></table></div>";
+    document.getElementById("detailBody").innerHTML = html;
+    document.getElementById("detailModal").hidden = false;
+    document.getElementById("detailModal").querySelector(".modal-close").focus();
+  }
+
+  function closeDetail() {
+    document.getElementById("detailModal").hidden = true;
+  }
+
+  document.addEventListener("click", function (event) {
+    var el = event.target;
+
+    if (el.closest("#refreshBtn")) { refresh(); return; }
+    var kpi = el.closest("[data-detail]");
+    if (kpi) { renderDetail(kpi.dataset.detail); return; }
+    if (el.closest("#detailModal [data-close]") || el.classList.contains("modal-mask")) { closeDetail(); return; }
+    if (el.closest("[data-open-tasks]")) { closeDetail(); message("info", "预览仅包含仪表盘，正式页面将跳转任务面板"); return; }
+    if (el.closest("[data-open-logs]")) { message("info", "预览仅包含仪表盘，正式页面将跳转日志"); return; }
+    if (el.closest("#siderTrigger")) { document.getElementById("layout").classList.toggle("collapsed"); return; }
+
+    var nav = el.closest("[data-nav]");
+    if (nav && nav.dataset.nav !== "dashboard") {
+      message("info", "预览仅包含仪表盘");
+      return;
+    }
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && !document.getElementById("detailModal").hidden) {
+      var opener = document.querySelector("[data-detail]");
+      closeDetail();
+      if (opener) opener.focus();
+    }
+    if ((event.key === "Enter" || event.key === " ") && event.target.matches("[data-detail]")) {
+      event.preventDefault();
+      renderDetail(event.target.dataset.detail);
+    }
+  });
+
+  buildRings();
+  stampTimes(new Date());
+})();
+</script>
+</body>
+</html>

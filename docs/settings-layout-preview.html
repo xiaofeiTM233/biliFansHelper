@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>设置页布局预览</title>
+<style>
+  :root {
+    --bg: #141414; --card: #1d1d1d; --border: #303030; --fill: #262626;
+    --text: #e6e6e6; --secondary: #8c8c8c; --primary: #1677ff; --success: #52c41a; --warn: #faad14;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  .page { max-width: 1280px; margin: 24px auto; padding: 0 16px; display: flex; flex-direction: column; gap: 16px; }
+  .head { display: flex; justify-content: space-between; align-items: center; }
+  .head h1 { font-size: 20px; margin: 0; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px 20px; }
+  .card h2 { font-size: 15px; margin: 0 0 12px; }
+  .divider { height: 1px; background: var(--border); margin: 14px 0; }
+  .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+  .cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 32px; }
+  .col h3 { font-size: 13px; color: var(--secondary); margin: 0 0 8px; font-weight: 500; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 7px 0; }
+  .row .label { font-weight: 600; white-space: nowrap; }
+  .row .desc { color: var(--secondary); font-size: 12px; margin-left: 6px; font-weight: 400; }
+  .seg { display: inline-flex; background: var(--fill); border-radius: 6px; padding: 2px; }
+  .seg span { padding: 3px 14px; border-radius: 4px; color: var(--secondary); }
+  .seg span.on { background: #000; color: var(--text); }
+  .input { display: inline-flex; align-items: center; background: #0a0a0a; border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; min-width: 90px; justify-content: space-between; gap: 8px; }
+  .input .unit { color: var(--secondary); font-size: 12px; }
+  .input.wide { min-width: 220px; color: var(--secondary); }
+  .tags { display: flex; gap: 4px; flex-wrap: wrap; }
+  .tag { background: var(--fill); border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; font-size: 12px; }
+  .tag i { color: var(--secondary); font-style: normal; margin-left: 4px; }
+  .switch { width: 32px; height: 18px; border-radius: 9px; background: #434343; position: relative; display: inline-block; }
+  .switch::after { content: ""; position: absolute; width: 14px; height: 14px; border-radius: 50%; background: #fff; top: 2px; left: 2px; }
+  .switch.on { background: var(--primary); } .switch.on::after { left: 16px; }
+  .sw { display: inline-flex; align-items: center; gap: 6px; color: var(--secondary); }
+  .slider { display: inline-flex; align-items: center; gap: 10px; }
+  .slider .track { width: 160px; height: 4px; background: #434343; border-radius: 2px; position: relative; }
+  .slider .track::after { content: ""; position: absolute; width: 10px; height: 10px; border-radius: 50%; background: #fff; top: -3px; left: 0; }
+  .mode { display: flex; flex-direction: column; gap: 6px; }
+  .mode .name { font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
+  th { color: var(--secondary); font-weight: 500; }
+  .link { color: var(--primary); margin-right: 10px; }
+  .add { color: var(--secondary); text-align: center; padding: 8px; border: 1px dashed var(--border); border-radius: 6px; margin-top: 8px; }
+  .btn { background: var(--fill); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; font: inherit; cursor: pointer; }
+  .note { color: var(--secondary); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="head">
+    <h1>设置</h1>
+    <span class="note">已保存</span>
+  </div>
+
+  <div class="card">
+    <h2>任务设置</h2>
+    <div class="cols">
+      <div class="mode"><span class="name">弹幕任务</span><div class="seg"><span>手动</span><span>自动</span><span class="on">定时</span></div><div class="tags"><span class="tag">04:00<i>×</i></span><span class="tag">10:00<i>×</i></span><span class="tag">18:00<i>×</i></span></div></div>
+      <div class="mode"><span class="name">点赞任务</span><div class="seg"><span class="on">手动</span><span>自动</span><span>定时</span></div></div>
+      <div class="mode"><span class="name">观看任务</span><div class="seg"><span class="on">手动</span><span>自动</span></div></div>
+    </div>
+    <div class="divider"></div>
+    <div class="cols">
+      <div class="col">
+        <h3>弹幕</h3>
+        <div class="row"><span class="label">发送间隔<span class="desc">同一房间两条之间</span></span><span class="input">10 <span class="unit">秒</span></span></div>
+        <div class="row"><span class="label">单轮条数<span class="desc">每轮每房间发送数，0 为关闭</span></span><span class="input">5 <span class="unit">条</span></span></div>
+        <div class="row"><span class="label">每日上限<span class="desc">与面板上限取小</span></span><span class="input">10 <span class="unit">条</span></span></div>
+        <div class="row"><span class="label">弹幕内容<span class="desc">文字与粉丝团表情随机取用</span></span><button class="btn">文字 2 条 · 表情 第1~10个，点击编辑</button></div>
+      </div>
+      <div class="col">
+        <h3>点赞与观看</h3>
+        <div class="row"><span class="label">启用点赞<span class="desc">关闭后不点赞</span></span><span class="switch on"></span></div>
+        <div class="row"><span class="label">点赞轮数<span class="desc">每天每房间上报的轮数</span></span><span class="input">1 <span class="unit">轮</span></span></div>
+        <div class="row"><span class="label">点赞间隔<span class="desc">同一房间两轮之间</span></span><span class="input">2 <span class="unit">秒</span></span></div>
+        <div class="row"><span class="label">观看心跳间隔<span class="desc">每包心跳的间隔</span></span><span class="input">60 <span class="unit">秒</span></span></div>
+      </div>
+      <div class="col">
+        <h3>观看顺序</h3>
+        <div class="row"><span class="label">开始时间<span class="desc">每天到此开始，每个房间 150 分钟</span></span><span class="input" style="min-width:120px">03:00 <span class="unit">🕓</span></span></div>
+        <div class="row"><span class="label">观看房间<span class="desc">按顺序观看，留空按亲密度自动选</span></span><button class="btn">已选 2 个房间，点击编辑</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>过滤与轮询</h2>
+    <div class="cols2">
+      <div>
+        <div class="row"><span class="label">今日亲密度阈值<span class="desc">0 为不限制</span></span><span class="slider"><span class="track"></span><span class="input">0 <span class="unit">点</span></span></span></div>
+        <div class="row"><span class="label">储满操作<span class="desc">储值已满时仍执行的任务</span></span><span class="sw"><span class="switch on"></span>弹幕 <span class="switch"></span>点赞 <span class="switch"></span>观看</span></div>
+        <div class="row"><span class="label">轮询间隔<span class="desc">最小 10 秒</span></span><span class="seg"><span>60s</span><span class="on">120s</span><span>300s</span></span><span class="input">120 <span class="unit">秒</span></span></div>
+      </div>
+      <div>
+        <div class="row"><span class="label">白名单<span class="desc">非空时只做名单内</span></span><button class="btn">选择主播</button></div>
+        <div class="row"><span class="label">黑名单<span class="desc">名单内主播一律跳过</span></span><button class="btn">选择主播</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>账号管理</h2>
+    <table>
+      <tr><th>账号</th><th>UID</th><th>粉丝牌</th><th>状态</th><th>操作</th></tr>
+      <tr><td>飞小RAN</td><td>42</td><td>36</td><td>启用</td><td><span class="link">测试</span><span class="link">执行</span><span class="link">配置</span><span class="link">删除</span></td></tr>
+    </table>
+    <div class="add">+ 添加一行数据</div>
+  </div>
+
+</div>
+</body>
+</html>
