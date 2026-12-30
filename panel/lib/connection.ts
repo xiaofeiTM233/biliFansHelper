@@ -15,6 +15,8 @@ export interface Connection {
   token: string;
   // 未勾选记住时令牌只留在内存，刷新页面后需重新填写
   remember: boolean;
+  // 打开面板时是否自动用已保存的配置验证连接，关闭后直接显示连接表单
+  autoConnect: boolean;
 }
 
 export interface ConnectionState {
@@ -40,7 +42,9 @@ function createInitialState(): ConnectionState {
       apiBase: normalizeBaseUrl(stored.apiBase ?? BUILD_API_BASE),
       token: stored.token ?? "",
       remember: Boolean(stored.remember && stored.token),
+      autoConnect: stored.autoConnect ?? true,
     },
+    // 首次渲染固定为加载态，与静态导出的预渲染结果一致；是否自动连接由 verify 在挂载后判断
     status: "checking",
     error: "",
   };
@@ -74,8 +78,10 @@ export function useConnection(): ConnectionState {
 function persist(): void {
   if (typeof window === "undefined") return;
   // 不记住时落盘内容不含令牌，下次打开只需重填令牌
-  const { apiBase, remember } = state.connection;
-  const data: Connection = remember ? state.connection : { apiBase, token: "", remember };
+  const { apiBase, remember, autoConnect } = state.connection;
+  const data: Connection = remember
+    ? state.connection
+    : { apiBase, token: "", remember, autoConnect };
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
 }
 
@@ -103,8 +109,12 @@ function applyResult(connection: Connection, error: string): void {
   setState({ connection, status: "connected", error: "" });
 }
 
-// 首次挂载时用已保存的凭据验证一次；服务端未启用鉴权时直接进入，无需用户操作
+// 首次挂载时用已保存的配置验证一次；用户关闭了自动连接则跳过，服务端未启用鉴权时直接进入
 export async function verify(): Promise<void> {
+  if (!state.connection.autoConnect) {
+    setState({ status: "disconnected" });
+    return;
+  }
   setState({ status: "checking", error: "" });
   const connection = state.connection;
   try {
@@ -115,11 +125,17 @@ export async function verify(): Promise<void> {
   }
 }
 
-export async function connect(input: { apiBase: string; token: string; remember: boolean }): Promise<void> {
+export async function connect(input: {
+  apiBase: string;
+  token: string;
+  remember: boolean;
+  autoConnect: boolean;
+}): Promise<string> {
   const connection: Connection = {
     apiBase: normalizeBaseUrl(input.apiBase),
     token: input.token.trim(),
     remember: input.remember,
+    autoConnect: input.autoConnect,
   };
   let error = "";
   try {
@@ -129,6 +145,17 @@ export async function connect(input: { apiBase: string; token: string; remember:
   }
   // 地址即使连不上也记住，便于下次修改而不是重填
   applyResult(connection, error);
+  persist();
+  return error;
+}
+
+// 清除已保存配置：回到首次打开的表单，并记住关闭自动连接，否则下次打开仍会自动验证
+export function resetAll(): void {
+  setState({
+    connection: { apiBase: "", token: "", remember: false, autoConnect: false },
+    status: "disconnected",
+    error: "",
+  });
   persist();
 }
 

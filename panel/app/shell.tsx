@@ -1,12 +1,12 @@
 // panel/app/shell.tsx
 "use client";
 
-import { LogoutOutlined } from "@ant-design/icons";
-import { Button, Card, Checkbox, ConfigProvider, Form, Input, Layout, Menu, Spin, Tag, Typography, theme } from "antd";
+import { DisconnectOutlined, KeyOutlined, LinkOutlined, LockOutlined, LogoutOutlined } from "@ant-design/icons";
+import { App as AntApp, Button, Card, Checkbox, ConfigProvider, Form, Input, Layout, Menu, Space, Spin, Tag, Typography, theme } from "antd";
 import type { MenuProps } from "antd";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode, type SVGProps } from "react";
-import { connect, DEFAULT_API_BASE, logout, useConnection, verify } from "@/lib/connection";
+import { connect, DEFAULT_API_BASE, logout, resetAll, useConnection, verify } from "@/lib/connection";
 
 // antd 会向图标注入 item-icon 类名，必须透传到 svg，菜单项才会按规则留出图标与文字的间距
 function MenuIcon({ children, ...props }: SVGProps<SVGSVGElement> & { children: ReactNode }) {
@@ -95,68 +95,157 @@ const SIDER_MENU_THEME = {
   },
 };
 
-// 未连接时替代主界面：填写服务端地址与访问令牌，服务端未启用鉴权时令牌可留空
-function ConnectForm({ error }: { error: string }) {
-  const { connection } = useConnection();
-  const [submitting, setSubmitting] = useState(false);
-  const [form] = Form.useForm<{ apiBase: string; token: string; remember: boolean }>();
+// 未连接时替代主界面，布局与交互沿用 recorder 面板的连接表单
+interface ConnectFormValues {
+  apiBase: string;
+  token: string;
+  remember: boolean;
+  autoConnect: boolean;
+}
 
-  const onFinish = async (values: { apiBase: string; token: string; remember: boolean }) => {
+function ConnectForm() {
+  const { connection, error } = useConnection();
+  const { message } = AntApp.useApp();
+  const [submitting, setSubmitting] = useState(false);
+  const [form] = Form.useForm<ConnectFormValues>();
+
+  // 公共面板上 window.location.origin 是面板自身而非服务端，故默认地址不取自当前页面
+  const defaultBase = connection.apiBase || DEFAULT_API_BASE;
+
+  const onFinish = async (values: ConnectFormValues) => {
     setSubmitting(true);
     try {
-      await connect(values);
+      const failure = await connect({ ...values, token: values.token ?? "" });
+      if (failure) message.error(failure);
+      else message.success("连接成功");
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, background: "#0a0a0a" }}>
-      <Card style={{ width: 400 }}>
-        <div style={{ textAlign: "center", marginBlockEnd: 24 }}>
-          <span style={{ display: "inline-grid", placeItems: "center", width: 44, height: 44, borderRadius: 12, background: "#1677ff", color: "#fff", marginBlockEnd: 12 }}>
-            <MenuIcon style={{ width: 24, height: 24 }}>
-              <path d="M12 3l2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.8-5.4 2.8 1-6L3.3 9.4l6-.9z" />
-            </MenuIcon>
-          </span>
-          <div style={{ fontSize: 16, fontWeight: 600 }}>粉丝团任务助手</div>
-          <Typography.Text type="secondary">连接到服务端</Typography.Text>
-        </div>
-        {error ? (
-          <Typography.Text type="danger" style={{ display: "block", marginBlockEnd: 16 }}>
-            {error}
-          </Typography.Text>
-        ) : null}
-        <Form
+    <div
+      style={{
+        minHeight: "100vh",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 24,
+      }}
+    >
+      <Card
+        style={{
+          width: "100%",
+          maxWidth: 440,
+          boxShadow: "0 10px 40px rgba(0,0,0,0.35)",
+          borderRadius: 12,
+        }}
+        styles={{ body: { padding: 32 } }}
+      >
+        <Space orientation="vertical" size={4} style={{ width: "100%", marginBottom: 24 }}>
+          <Typography.Title level={3} style={{ margin: 0 }}>
+            粉丝团任务助手
+          </Typography.Title>
+          <Typography.Text type="secondary">连接到服务端后管理粉丝团任务</Typography.Text>
+        </Space>
+
+        <Form<ConnectFormValues>
           form={form}
           layout="vertical"
+          autoComplete="off"
           initialValues={{
-            apiBase: connection.apiBase || DEFAULT_API_BASE,
+            apiBase: defaultBase,
             token: connection.token,
             remember: connection.remember,
+            autoConnect: connection.autoConnect,
           }}
           onFinish={onFinish}
+          requiredMark={false}
         >
-          <Form.Item name="apiBase" label="服务端地址" extra="默认为本机地址，服务端运行在其他机器时请修改">
-            <Input placeholder={DEFAULT_API_BASE} autoComplete="url" />
+          <Form.Item
+            name="apiBase"
+            label="连接地址"
+            rules={[
+              { required: true, message: "请输入连接地址" },
+              {
+                validator: (_, value: string) => {
+                  if (!value) return Promise.resolve();
+                  try {
+                    new URL(value);
+                    return Promise.resolve();
+                  } catch {
+                    return Promise.reject(new Error("请输入有效的 URL，例如 http://127.0.0.1:5700"));
+                  }
+                },
+              },
+            ]}
+          >
+            <Input size="large" prefix={<LinkOutlined />} placeholder={DEFAULT_API_BASE} autoComplete="off" />
           </Form.Item>
-          <Form.Item name="token" label="访问令牌" extra="服务端未启用鉴权时可留空">
-            <Input.Password autoComplete="current-password" />
+
+          <Form.Item
+            name="token"
+            label="访问令牌"
+            extra="服务端在设置页设置了访问令牌时必填，否则留空"
+            rules={[{ required: false }]}
+          >
+            <Input.Password
+              size="large"
+              prefix={<KeyOutlined />}
+              placeholder="留空表示不使用"
+              autoComplete="new-password"
+              visibilityToggle={false}
+            />
           </Form.Item>
-          <Form.Item name="remember" valuePropName="checked" style={{ marginBlockEnd: 16 }}>
-            <Checkbox>记住访问令牌</Checkbox>
+
+          <Form.Item name="remember" valuePropName="checked" noStyle>
+            <Checkbox>记住令牌</Checkbox>
           </Form.Item>
-          <Button type="primary" htmlType="submit" block loading={submitting}>
-            连接
-          </Button>
+          <Form.Item name="autoConnect" valuePropName="checked" noStyle>
+            <Checkbox style={{ marginLeft: 16 }}>自动连接</Checkbox>
+          </Form.Item>
+
+          <Form.Item style={{ marginBottom: 0, marginTop: 24 }}>
+            <Button
+              type="primary"
+              htmlType="submit"
+              block
+              size="large"
+              loading={submitting}
+              icon={<LockOutlined />}
+            >
+              连接
+            </Button>
+          </Form.Item>
         </Form>
+
+        {error ? (
+          <Typography.Paragraph type="danger" style={{ marginTop: 16, marginBottom: 0, fontSize: 12 }}>
+            {error}
+          </Typography.Paragraph>
+        ) : null}
+
+        <div style={{ marginTop: 16, textAlign: "right", fontSize: 12 }}>
+          <Button
+            type="link"
+            size="small"
+            style={{ padding: 0 }}
+            icon={<DisconnectOutlined />}
+            onClick={() => {
+              resetAll();
+              form.setFieldsValue({ apiBase: DEFAULT_API_BASE, token: "", remember: false, autoConnect: false });
+            }}
+          >
+            清除已保存配置
+          </Button>
+        </div>
       </Card>
     </div>
   );
 }
 
 export default function AppShell({ children }: { children: ReactNode }) {
-  const { status, error } = useConnection();
+  const { status } = useConnection();
   // 首次挂载用已保存的凭据验证一次；服务端未启用鉴权时直接进入，无需用户操作
   useEffect(() => {
     void verify();
@@ -169,7 +258,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
       </div>
     );
   }
-  if (status === "disconnected") return <ConnectForm error={error} />;
+  if (status === "disconnected") return <ConnectForm />;
   return <MainLayout>{children}</MainLayout>;
 }
 
