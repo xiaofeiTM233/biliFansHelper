@@ -3,7 +3,7 @@ import asyncio
 import json
 import sys
 import tempfile
-from datetime import datetime
+from datetime import date, datetime
 from datetime import time as dtime
 from pathlib import Path
 
@@ -17,6 +17,15 @@ from src.log import setup_logging
 from src.scheduler import AccountWorker, Scheduler
 
 setup_logging()
+
+
+class Clock(datetime):
+    # 验收用可控时钟：替换调度模块里的 datetime，now() 返回设定时刻，跨天与距下一天剩余时长的判断不依赖真实运行时刻
+    fixed = datetime(2026, 1, 1, 12, 0, 0)
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls.fixed
 
 
 class StubApi:
@@ -125,6 +134,9 @@ async def main() -> None:
     scheduler_mod.LIKE_REFRESH_DELAY = 0
     # 观看心跳间隔归零，验收时不必真等 60 秒
     scheduler_mod.WATCH_HEARTBEAT_CD = 0
+    # 时钟固定在当天中午，剩余时长充足，观看排队不会被距下一天不足的判断拦下
+    Clock.fixed = datetime.combine(date.today(), dtime(12, 0))
+    scheduler_mod.datetime = Clock
     settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=2)
     stub = StubApi()
     stub.medal_pages = [
@@ -422,6 +434,22 @@ async def main() -> None:
     await scheduler._run_round(set(), now=start, watch_order=True)
     assert not scheduler._watch_order_due(start), "同一窗口只触发一次"
 
+    # 距下一天不足一个固定时长时不开始观看，按整分钟判断：21:30:20 还有 149.67 分钟视为足额，21:30:40 不足
+    entry = scheduler_mod._WatchEntry(
+        worker.state.rooms[200], 150, date.today().isoformat()
+    )
+    for moment, expected in ((dtime(21, 30, 20), True), (dtime(21, 30, 40), False)):
+        Clock.fixed = datetime.combine(date.today(), moment)
+        assert worker._watch_startable(entry) is expected, (
+            f"{moment} 的观看可开始判断应为 {expected}"
+        )
+    Clock.fixed = datetime.combine(date.today(), dtime(12, 0))
+    assert not worker._watch_startable(entry._replace(day="2000-01-01")), (
+        "前一天的排队不应再执行"
+    )
+    assert worker._past_new_day(date.today()) is False
+    assert worker._past_new_day(date(2000, 1, 1)) is True
+
     # 未设置房间时按亲密度从高到低自动选取，数量按开始时刻到 24:00 能排下的为准
     stub.watched.clear()
     for room in worker.state.rooms.values():
@@ -623,6 +651,25 @@ async def main() -> None:
             assert medals, "跨天后牌子状态应保留"
         finally:
             state_cache.STATE_PATH = original_path
+
+    # 跨天清理：前一天的房间、统计、触发记录与观看排队清空，执行中的点赞任务被终止，当天重复调用不再清理
+    worker.queue_watch_order()
+    assert worker.watch_queue, "跨天前应有观看排队"
+    pending = asyncio.create_task(asyncio.sleep(60))
+    worker.like_tasks[100] = pending
+    worker.state.stats.day = "2000-01-01"
+    for room in worker.state.rooms.values():
+        room.day = "2000-01-01"
+    scheduler._fired["danmaku"] = {"2000-01-01 04:00"}
+    scheduler.on_new_day()
+    assert not worker.state.rooms and not worker.watch_queue and not scheduler._fired, (
+        "跨天应清空房间、排队与触发记录"
+    )
+    assert worker.state.stats.day == date.today().isoformat(), (
+        "跨天后统计应归属新的一天"
+    )
+    await asyncio.sleep(0)
+    assert pending.cancelled(), "跨天应终止执行中的点赞任务"
 
     print("verify scheduler: OK")
 

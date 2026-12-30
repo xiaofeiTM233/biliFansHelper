@@ -143,9 +143,11 @@ async def lifespan(app: FastAPI):
         save_accounts([account for account, _ in pairs])
     runner = asyncio.create_task(scheduler.run_forever())
     flusher = asyncio.create_task(scheduler.state_flush_loop())
+    rollover = asyncio.create_task(scheduler.day_rollover_loop())
     yield
     runner.cancel()
     flusher.cancel()
+    rollover.cancel()
     # 退出前把内存里尚未落盘的状态表写出，否则最近一个周期的进度会丢
     scheduler.flush_state()
     for worker in scheduler.workers:

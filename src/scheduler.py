@@ -104,9 +104,10 @@ class RoomState(BaseModel):
 
 
 class _WatchEntry(NamedTuple):
-    # 观看队列项：fixed_minutes 为 None 表示看到面板完成或下播，否则看到固定时长为止
+    # 观看队列项：fixed_minutes 为 None 表示看到面板完成或下播，否则看到固定时长为止；day 为排入当日，跨天后作废
     room: RoomState
     fixed_minutes: int | None
+    day: str = ""
 
 
 class AccountState:
@@ -432,8 +433,8 @@ class AccountWorker:
     async def refresh(
         self, room_ids: set[int] | None = None, *, panels: bool = False
     ) -> None:
-        # 刷新即上一轮的复检：panel 更新开播与亲密度；指定房间或手动全量刷新时才回填任务面板
-        self.state.reset_if_new_day()
+        # 刷新即上一轮的复检：跨天时先清空前一天的任务状态；panel 更新开播与亲密度，指定房间或手动全量刷新时才回填任务面板
+        self.on_new_day()
         if not self.state.rooms:
             await self._fill_all_tasks()
             return
@@ -521,7 +522,11 @@ class AccountWorker:
         if not targets:
             return
         logger.info(f"{self.account_tag} 弹幕任务开始：{len(targets)} 个房间")
+        # 跨天后前一天的房间状态已被清空，本轮在每个发送点前检查日期并停止
+        day = date.today()
         for room in targets:
+            if self._past_new_day(day):
+                return
             if not await self._prepare_room(room, "danmaku"):
                 continue
             progress = room.tasks.get("sendDanmu")
@@ -537,6 +542,8 @@ class AccountWorker:
             # 每日发送量取固定上限与面板上限中较小者，已发条数以面板进度为准
             remaining = min(DANMAKU_DAILY_LIMIT, progress.limit) - progress.got
             for _ in range(min(self.settings.danmaku_count, max(remaining, 0))):
+                if self._past_new_day(day):
+                    return
                 try:
                     await self.api.send_danmaku(room.room_id, *self._pick_danmaku(pool))
                 except BiliApiError as e:
@@ -733,7 +740,7 @@ class AccountWorker:
             and self.watch_current.room_id == room.room_id
         ):
             return 0
-        entry = _WatchEntry(room, fixed_minutes)
+        entry = _WatchEntry(room, fixed_minutes, date.today().isoformat())
         if front:
             self.watch_queue.appendleft(entry)
         else:
@@ -826,6 +833,11 @@ class AccountWorker:
     async def _watch_runner(self) -> None:
         # 逐个房间建立会话，上一个结束（面板完成、下播或固定时长到）后才开始下一个
         while self.watch_queue:
+            # 排队已跨天或距下一天不足一个固定时长时，剩余排队整体作废，不再建立会话
+            if not self._watch_startable(self.watch_queue[0]):
+                self.watch_queue.clear()
+                self.watch_queued.clear()
+                return
             entry = self.watch_queue.popleft()
             self.watch_queued.discard(entry.room.room_id)
             self.watch_current = entry.room
@@ -859,6 +871,45 @@ class AccountWorker:
             task.cancel()
         self.status_tasks.clear()
 
+    def _watch_startable(self, entry: _WatchEntry) -> bool:
+        # 跨天时程序挂起未及时清理的排队不再执行；距下一天按整分钟不足一个固定时长时不开始，会话不会跨到下一天
+        if entry.day != date.today().isoformat():
+            logger.info(
+                f"{self.account_tag} 已跨天，前一天剩余 {len(self.watch_queue)} 个观看排队作废"
+            )
+            return False
+        midnight = datetime.combine(date.today() + timedelta(days=1), dtime())
+        left = round((midnight - datetime.now()).total_seconds() / 60)
+        if left < WATCH_ORDER_MINUTES:
+            logger.info(
+                f"{self.account_tag} 距下一天不足 {WATCH_ORDER_MINUTES} 分钟，"
+                f"剩余 {len(self.watch_queue)} 个房间今日不再观看"
+            )
+            return False
+        return True
+
+    def _past_new_day(self, day: date) -> bool:
+        # 日期与任务开始时不同即已跨天，前一天的房间状态已被清空，调用方据此立即停止
+        if date.today() == day:
+            return False
+        logger.info(f"{self.account_tag} 已跨天，终止本轮剩余任务")
+        return True
+
+    def on_new_day(self) -> None:
+        # 跨天清理：清空前一天的房间与统计、当日表情缓存，终止点赞与状态刷新任务，观看排队整体作废
+        # 当天已清理过则不重复；正在进行的观看会话不中断，开始前已保证当天内能做满固定时长
+        if self.state.stats.day == date.today().isoformat():
+            return
+        self.state.reset_if_new_day()
+        self.emotes.clear()
+        for task in (*self.like_tasks.values(), *self.status_tasks.values()):
+            task.cancel()
+        self.like_tasks.clear()
+        self.status_tasks.clear()
+        self.watch_queue.clear()
+        self.watch_queued.clear()
+        self._touch()
+
     async def _watch_session(self, room: RoomState, fixed_minutes: int | None) -> None:
         # 单房间会话：入口包后每轮一包，watch_time 取真实间隔不伪造；下播、完成、风控码或固定时长到即终止
         # 建会话前补拉面板，全灰或储满后未开启观看的房间不再建立心跳
@@ -867,7 +918,7 @@ class AccountWorker:
         progress = room.tasks.get("watchLive")
         if progress is None or progress.done:
             return
-        started = asyncio.get_running_loop().time()
+        loop = asyncio.get_running_loop()
         beats = 0
         try:
             detail = await self.api.get_info_by_room(room.room_id)
@@ -893,13 +944,18 @@ class AccountWorker:
             )
             self._mark_failed(room, "watchLive")
             return
+        # 计时从入口包成功后起算，首包仍是完整的一个心跳间隔，累计观看时长不因建连耗时短于固定时长
+        started = loop.time()
         logger.info(
             f"{self.account_tag}{self._room_tag(room)} 观看会话建立 "
             f"interval={session.heartbeat_interval}，队列中还有 {len(self.watch_queue)} 个房间"
         )
         reason = ""
         while True:
-            await asyncio.sleep(WATCH_HEARTBEAT_CD)
+            # 每包对齐到入口后的 60 秒网格，面板复检的耗时不累积到会话总时长，连续排队不会逐房间漂移
+            await asyncio.sleep(
+                max(started + (beats + 1) * WATCH_HEARTBEAT_CD - loop.time(), 0)
+            )
             state = self.state.rooms.get(room.room_id)
             # 固定时长的观看不因下播中断，未开播房间单独观看同样计入时长
             if fixed_minutes is None and (state is None or state.live_status != 1):
@@ -934,7 +990,7 @@ class AccountWorker:
                 raise
             if (
                 fixed_minutes is not None
-                and asyncio.get_running_loop().time() - started >= fixed_minutes * 60
+                and loop.time() - started >= fixed_minutes * 60
             ):
                 reason = f"固定时长 {fixed_minutes} 分钟已满"
                 break
@@ -1138,6 +1194,29 @@ class Scheduler:
             logger.info(f"[调度] 手动刷新完成：{scope}")
         finally:
             self._rounding = False
+
+    def on_new_day(self) -> None:
+        # 过了零点：清空前一天的触发记录与各账号任务状态，终止执行中的点赞，观看排队作废，随即落盘
+        logger.info("[调度] 已跨天，清空前一天的任务状态并终止执行中的任务")
+        self._fired.clear()
+        for worker in self.workers:
+            worker.on_new_day()
+        self.flush_state()
+
+    async def day_rollover_loop(self) -> None:
+        # 跨天守护：睡到下一个零点执行一次新一天处理；提前唤醒或时钟回拨时重新等待，处理动作只落在新的那一天
+        while True:
+            now = datetime.now()
+            await asyncio.sleep(
+                max(
+                    (
+                        datetime.combine(now.date() + timedelta(days=1), dtime()) - now
+                    ).total_seconds(),
+                    1,
+                )
+            )
+            if datetime.now().date() != now.date():
+                self.on_new_day()
 
     async def run_forever(self) -> None:
         while True:
