@@ -216,6 +216,11 @@ a {
   align-items: stretch;
 }
 
+/* 账号表格列数多，独占底部网格整行，避免被自动排布进 440px 窄栏 */
+.settings-accounts-card {
+  grid-column: 1 / -1;
+}
+
 .setting-row {
   border-bottom: 1px solid var(--ant-color-split);
 }

@@ -1159,7 +1159,7 @@ export default function SettingsPage() {
         </Card>
 
         <div className="settings-grid-bottom">
-        <Card title={<CardTitle icon={<ControlOutlined />}>全局策略</CardTitle>} extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>对所有账号生效</Typography.Text>} styles={CARD_STYLES}>
+          <Card title={<CardTitle icon={<ControlOutlined />}>全局策略</CardTitle>} extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>对所有账号生效</Typography.Text>} styles={CARD_STYLES}>
             <SettingRow label="亲密度阈值" desc="达标跳过，0 不限" tip="今日亲密度达到该值的牌子跳过任务，0 为不限制">
               <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.min_intimacy_threshold !== cur.min_intimacy_threshold}>
                 {({ getFieldValue }) => (
@@ -1231,77 +1231,78 @@ export default function SettingsPage() {
                 }}
               </Form.Item>
             </SettingRow>
-      </Card>
-        <Card
-          title={<CardTitle icon={<LockOutlined />}>访问控制</CardTitle>}
-          extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>对本服务端生效</Typography.Text>}
-          styles={CARD_STYLES}
-        >
-          <SettingRow
-            label="访问令牌"
-            desc="留空不启用鉴权"
-            tip="设置后所有接口都需携带该令牌，面板连接时填写一致的内容；修改后本面板自动同步，其他设备需重新填写"
+          </Card>
+          <Card
+            title={<CardTitle icon={<LockOutlined />}>访问控制</CardTitle>}
+            extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>对本服务端生效</Typography.Text>}
+            styles={CARD_STYLES}
           >
-            <Form.Item name="access_token" noStyle>
-              <Input.Password style={{ width: 220 }} placeholder="未启用" autoComplete="new-password" />
-            </Form.Item>
-          </SettingRow>
-          <SettingRow
-            label="允许来源"
-            desc="面板分离部署时填写"
-            tip="面板与服务端不在同一地址时，把面板的完整来源（协议+域名+端口）填入，每项按回车添加；留空表示只允许同源访问"
-          >
-            <Form.Item
-              name="allow_origins"
-              style={{ marginInlineEnd: 0 }}
-              rules={[
-                {
-                  validator: (_, value: string[]) =>
-                    (value ?? []).every((origin) => /^https?:\/\//.test(origin))
-                      ? Promise.resolve()
-                      : Promise.reject(new Error("来源需以 http:// 或 https:// 开头")),
-                },
-              ]}
+            <SettingRow
+              label="访问令牌"
+              desc="留空不启用鉴权"
+              tip="设置后所有接口都需携带该令牌，面板连接时填写一致的内容；修改后本面板自动同步，其他设备需重新填写"
             >
-              <Select
-                mode="tags"
-                open={false}
-                style={{ minWidth: 260 }}
-                placeholder="https://your-panel.vercel.app"
-                tokenSeparators={[",", " "]}
+              <Form.Item name="access_token" noStyle>
+                <Input.Password style={{ width: 220 }} placeholder="未启用" autoComplete="new-password" />
+              </Form.Item>
+            </SettingRow>
+            <SettingRow
+              label="允许来源"
+              desc="面板分离部署时填写"
+              tip="面板与服务端不在同一地址时，把面板的完整来源（协议+域名+端口）填入，每项按回车添加；留空表示只允许同源访问"
+            >
+              <Form.Item
+                name="allow_origins"
+                style={{ marginInlineEnd: 0 }}
+                rules={[
+                  {
+                    validator: (_, value: string[]) =>
+                      (value ?? []).every((origin) => /^https?:\/\//.test(origin))
+                        ? Promise.resolve()
+                        : Promise.reject(new Error("来源需以 http:// 或 https:// 开头")),
+                  },
+                ]}
+              >
+                <Select
+                  mode="tags"
+                  open={false}
+                  style={{ minWidth: 260 }}
+                  placeholder="https://your-panel.vercel.app"
+                  tokenSeparators={[",", " "]}
+                />
+              </Form.Item>
+            </SettingRow>
+          </Card>
+          <Card
+            className="settings-accounts-card"
+            title={<CardTitle icon={<TeamOutlined />}>账号管理</CardTitle>}
+            extra={<Button size="small" icon={<PlusOutlined />} disabled={submitting} onClick={addDraft}>添加账号</Button>}
+            styles={{ header: { padding: "8px 20px", minHeight: 44 }, body: { padding: 0 } }}
+          >
+            <Form form={draftForm} component={false}>
+              <Table<AccountRow>
+                rowKey={rowKey}
+                size="small"
+                columns={accountColumns}
+                dataSource={[...accounts, ...drafts]}
+                components={TABLE_COMPONENTS}
+                pagination={false}
+                locale={{ emptyText: "暂无账号" }}
               />
-            </Form.Item>
-          </SettingRow>
-        </Card>
-        <Card
-          title={<CardTitle icon={<TeamOutlined />}>账号管理</CardTitle>}
-          extra={<Button size="small" icon={<PlusOutlined />} disabled={submitting} onClick={addDraft}>添加账号</Button>}
-          styles={{ header: { padding: "8px 20px", minHeight: 44 }, body: { padding: 0 } }}
-        >
-          <Form form={draftForm} component={false}>
-            <Table<AccountRow>
-              rowKey={rowKey}
-              size="small"
-              columns={accountColumns}
-              dataSource={[...accounts, ...drafts]}
-              components={TABLE_COMPONENTS}
-              pagination={false}
-              locale={{ emptyText: "暂无账号" }}
-            />
-          </Form>
-          {drafts.length > 0 ? (
-            <Flex gap={8} style={{ padding: "12px 20px", borderTop: "1px solid var(--ant-color-split)" }}>
-              <Button size="small" disabled={submitting} onClick={resetDrafts}>
-                重置
-              </Button>
-              <Button size="small" type="primary" loading={submitting} onClick={submitDrafts}>
-                提交
-              </Button>
-            </Flex>
-          ) : null}
-          <div className="table-note">每个账号独立执行任务。触发方式、执行时刻与轮询间隔始终走全局，其余参数可通过「配置」按账号覆盖。</div>
-        </Card>
-        </div>
+            </Form>
+            {drafts.length > 0 ? (
+              <Flex gap={8} style={{ padding: "12px 20px", borderTop: "1px solid var(--ant-color-split)" }}>
+                <Button size="small" disabled={submitting} onClick={resetDrafts}>
+                  重置
+                </Button>
+                <Button size="small" type="primary" loading={submitting} onClick={submitDrafts}>
+                  提交
+                </Button>
+              </Flex>
+            ) : null}
+            <div className="table-note">每个账号独立执行任务。触发方式、执行时刻与轮询间隔始终走全局，其余参数可通过「配置」按账号覆盖。</div>
+          </Card>
+      </div>
       </div>
       </Form>
 
