@@ -122,12 +122,11 @@ class AccountState:
 
     def reset_if_new_day(self) -> None:
         today = date.today().isoformat()
-        # 执行次数按天计数，不依赖状态表是否还有房间
+        # 房间状态与执行次数同属一天，以 stats.day 为唯一依据一起重置；不能看单个房间的 day，面板拉取会把它盖成今天
         if self.stats.day != today:
-            self.stats = DailyStats(day=today)
-        if self.rooms and all(r.day != today for r in list(self.rooms.values())[:1]):
             logger.info(f"[{self.name}] 跨天重置状态表")
             self.rooms.clear()
+            self.stats = DailyStats(day=today)
 
     def apply_panel_medal(self, medal: dict) -> None:
         # panel 条目建档，字段按实际响应容错提取
@@ -297,6 +296,9 @@ class AccountWorker:
             try:
                 room = RoomState(**item)
             except (ValidationError, TypeError):
+                continue
+            # 只恢复今天的房间：day 为其他日期的是跨天前的旧状态，即使缓存文件的 day 已写成今天也不能沿用
+            if room.day != date.today().isoformat():
                 continue
             # 开播状态不缓存，恢复后一律由接口重新拉取，避免沿用已过期的缓存值
             room.live_status = 0

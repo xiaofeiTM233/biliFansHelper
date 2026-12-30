@@ -14,7 +14,7 @@ from src import state_cache
 from src.api import BiliApi, BiliApiError
 from src.config import Settings
 from src.log import setup_logging
-from src.scheduler import AccountWorker, Scheduler
+from src.scheduler import AccountWorker, RoomState, Scheduler
 
 setup_logging()
 
@@ -590,7 +590,13 @@ async def main() -> None:
             "name": "验收号",
             "stats": {"danmaku_sent": 3, "danmaku_done": 1, "watch_done": 4},
             "rooms": [
-                {"room_id": 200, "anchor_id": 2002, "live_status": 2, "light_source": 1}
+                {
+                    "room_id": 200,
+                    "anchor_id": 2002,
+                    "live_status": 2,
+                    "light_source": 1,
+                    "day": date.today().isoformat(),
+                }
             ],
         }
     )
@@ -689,6 +695,35 @@ async def main() -> None:
     assert await api.get_my_following_live() == [] and asked == [1], (
         "首页遇到未开播项应停止翻页"
     )
+
+    # 跨天重置只看 stats.day：恢复缓存时丢弃非当天的房间，即使第一个房间已被面板盖成今天也整表清空
+    fresh = AccountWorker("重置验收", "k", None, settings)
+    fresh.restore_cache(
+        {
+            "uid": 7,
+            "name": "重置验收",
+            "stats": {"day": "2000-01-01"},
+            "rooms": [
+                {
+                    "room_id": 1,
+                    "anchor_id": 1,
+                    "day": "2000-01-01",
+                    "panel_checked": True,
+                },
+                {"room_id": 2, "anchor_id": 2, "day": date.today().isoformat()},
+            ],
+        }
+    )
+    assert [r.room_id for r in fresh.state.rooms.values()] == [2], (
+        "恢复缓存应丢弃非当天的房间"
+    )
+    fresh.state.rooms[1] = RoomState(
+        room_id=1, anchor_id=1, day=date.today().isoformat()
+    )
+    fresh.state.reset_if_new_day()
+    assert (
+        not fresh.state.rooms and fresh.state.stats.day == date.today().isoformat()
+    ), "跨天重置不应因单个房间的 day 为今天而保留整表"
 
     # 跨天清理：前一天的房间、统计、触发记录与观看排队清空，执行中的点赞任务被终止，当天重复调用不再清理
     worker.queue_watch_order()
