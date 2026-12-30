@@ -59,8 +59,10 @@ class Settings(BaseModel):
     watch_order_autofill: bool = True
     # 访问令牌：非空时全部 /api 接口要求 Authorization: Bearer 令牌，空表示不启用鉴权
     access_token: str = ""
-    # 允许跨域访问接口的前端来源（协议+域名+端口），供面板与服务端分离部署；为空表示只允许同源
-    allow_origins: list[str] = Field(default_factory=list)
+    # 允许跨域访问接口的前端来源（协议+域名+端口）；默认预置公共面板域名，面板与服务端分离部署时直接可用
+    allow_origins: list[str] = Field(
+        default_factory=lambda: ["https://bilifans.02000721.xyz"]
+    )
 
     @field_validator("access_token")
     @classmethod

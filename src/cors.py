@@ -1,10 +1,18 @@
 # src/cors.py
+import re
+
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 ALLOWED_METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
 ALLOWED_HEADERS = "authorization, content-type"
+# 回环来源上的页面只能来自用户本机，不可能是第三方站点；默认放行以兼容用 localhost 与 127.0.0.1 两种方式打开面板
+LOOPBACK_ORIGIN = re.compile(r"^http://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$")
+
+
+def origin_allowed(origin: str, configured: list[str]) -> bool:
+    return origin in configured or LOOPBACK_ORIGIN.match(origin) is not None
 
 
 class OriginAccessMiddleware:
@@ -19,7 +27,9 @@ class OriginAccessMiddleware:
         headers = Headers(scope=scope)
         origin = headers.get("origin")
         # 无 Origin 的请求不是跨域浏览器请求；未列入设置的来源一律不加放行头，让浏览器按同源策略拦截
-        if not origin or origin not in scope["app"].state.settings.allow_origins:
+        if not origin or not origin_allowed(
+            origin, scope["app"].state.settings.allow_origins
+        ):
             await self.app(scope, receive, send)
             return
         allow_headers = {
