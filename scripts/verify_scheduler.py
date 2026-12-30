@@ -166,7 +166,7 @@ async def main() -> None:
     assert await worker.ensure_panel(worker.state.rooms[100]) is True
     assert "sendDanmu" in worker.state.rooms[100].tasks
 
-    # 模式分发：manual 不触发，auto 每轮触发，scheduled 命中当日时刻只触发一次且未到时刻不触发
+    # 模式分发：manual 不触发，auto 每轮触发，scheduled 只在轮询落入时刻的命中窗口时触发一次，未到或错过都不触发
     scheduler = Scheduler(settings)
     now = datetime.combine(datetime.now().date(), dtime(4, 0))
     assert scheduler.triggered_tasks(now) == set(), "默认全手动不应触发任何任务"
@@ -177,8 +177,11 @@ async def main() -> None:
     assert scheduler.triggered_tasks(now) == {"like", "danmaku"}, (
         "观看自动不应按每轮轮询触发"
     )
-    await scheduler._run_round({"danmaku"})
+    await scheduler._run_round({"danmaku"}, now=now)
     assert scheduler.triggered_tasks(now) == {"like"}, "定时任务当日命中后不应重复触发"
+    # 严格按时刻：时刻已过但轮询不在命中窗口内时不补做
+    late = datetime.combine(datetime.now().date(), dtime(9, 0))
+    assert scheduler.triggered_tasks(late) == {"like"}, "错过的时刻不应补做"
     early = datetime.combine(datetime.now().date(), dtime(3, 59))
     scheduler._fired.clear()
     scheduler.settings.like_mode = "manual"
@@ -391,7 +394,7 @@ async def main() -> None:
     stub.fail_beat_rooms.clear()
     worker.state.rooms[100].live_status = 0
 
-    # 观看顺序：按设置顺序插到队首且固定 150 分钟，到开始时刻当天只触发一次
+    # 观看顺序：按设置顺序插到队首且固定 150 分钟，开始时刻的命中窗口内只触发一次
     stub.watched.clear()
     for room in worker.state.rooms.values():
         room.panel_checked = False
@@ -409,11 +412,15 @@ async def main() -> None:
     scheduler.settings.watch_order_start = "00:00"
     scheduler.settings.watch_order_rooms = [200, 100]
     scheduler.settings.watch_mode = "manual"
-    assert not scheduler._watch_order_due(datetime.now()), "手动模式不应触发观看顺序"
+    noon = datetime.combine(datetime.now().date(), dtime(12, 0))
+    assert not scheduler._watch_order_due(noon), "手动模式不应触发观看顺序"
     scheduler.settings.watch_mode = "auto"
-    assert scheduler._watch_order_due(datetime.now()), "到达开始时刻应触发"
-    await scheduler._run_round(set(), watch_order=True)
-    assert not scheduler._watch_order_due(datetime.now()), "当天只触发一次"
+    # 严格按时刻：开始时刻已过但轮询不在命中窗口内时不补做，窗口内只触发一次
+    assert not scheduler._watch_order_due(noon), "错过的开始时刻不应补做"
+    start = datetime.combine(datetime.now().date(), dtime(0, 0))
+    assert scheduler._watch_order_due(start), "命中窗口内应触发"
+    await scheduler._run_round(set(), now=start, watch_order=True)
+    assert not scheduler._watch_order_due(start), "同一窗口只触发一次"
 
     # 未设置房间时按亲密度从高到低自动选取，数量按开始时刻到 24:00 能排下的为准
     stub.watched.clear()

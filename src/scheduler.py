@@ -1043,22 +1043,24 @@ class Scheduler:
                 # 建表失败只记录不中断启动，后续轮询会重新拉取
                 logger.error(f"{worker.account_tag} 建表失败: {e}")
 
+    def _within_window(self, hhmm: str, now: datetime) -> bool:
+        # 严格按时刻：只有轮询落在 [时刻, 时刻 + 轮询间隔) 内才算命中，程序未运行而错过的时刻不补做
+        hour, _, minute = hhmm.partition(":")
+        at = datetime.combine(now.date(), dtime(int(hour), int(minute)))
+        return at <= now < at + timedelta(seconds=self.settings.interval)
+
     def _due_scheduled(self, task: str, now: datetime) -> bool:
-        # 命中当日未触发的时刻返回 True；标记在 _run_round 真正启动后才写入，跳过的 tick 下次仍会命中
+        # 落在命中窗口内且当日未触发的时刻返回 True；标记在 _run_round 真正启动后才写入，避免同一窗口内重复触发
         today = now.date().isoformat()
         fired = self._fired.setdefault(task, set())
         self._fired[task] = {k for k in fired if k.startswith(today)}
-        for t in self.settings.task_times(task):
-            hour, minute = (int(x) for x in t.split(":"))
-            if (
-                now >= datetime.combine(now.date(), dtime(hour, minute))
-                and f"{today} {t}" not in self._fired[task]
-            ):
-                return True
-        return False
+        return any(
+            self._within_window(t, now) and f"{today} {t}" not in self._fired[task]
+            for t in self.settings.task_times(task)
+        )
 
     def triggered_tasks(self, now: datetime) -> set[str]:
-        # auto 每轮触发；scheduled 命中时刻触发；manual 不触发；观看的自动由观看顺序单独驱动，不进本集合
+        # auto 每轮触发；scheduled 轮询落在时刻的命中窗口内才触发；manual 不触发；观看的自动由观看顺序单独驱动，不进本集合
         tasks: set[str] = set()
         for task in _TASK_MODES:
             if task == "watch":
@@ -1142,14 +1144,16 @@ class Scheduler:
             await asyncio.sleep(self.settings.interval)
             now = datetime.now()
             tasks = self.triggered_tasks(now)
-            # 观看自动模式到达开始时刻当天触发一次
+            # 观看自动模式在开始时刻的命中窗口内触发一次
             watch_order = self._watch_order_due(now)
-            # 上一轮未结束时跳过本 tick，定时任务与观看顺序的触发标记尚未写入，下次仍会命中
-            if (tasks or watch_order) and not self._rounding:
-                await self._run_round(tasks, watch_order=watch_order)
+            if tasks or watch_order:
+                # 手动触发的一轮未结束时等待其结束，命中窗口内的本次触发已判定成立，不能因跳过而丢失
+                while self._rounding:
+                    await asyncio.sleep(1)
+                await self._run_round(tasks, now=now, watch_order=watch_order)
 
     def _watch_order_due(self, now: datetime) -> bool:
-        # 观看自动模式的唯一触发：手动模式或未配置开始时刻时不启用，到达时刻且当日未触发才返回 True
+        # 观看自动模式的唯一触发：手动模式或未配置开始时刻时不启用，轮询落在开始时刻的命中窗口内且当日未触发才返回 True
         if self.settings.watch_mode != "auto":
             return False
         start = self.settings.watch_order_start
@@ -1158,22 +1162,24 @@ class Scheduler:
         today = now.date().isoformat()
         fired = self._fired.setdefault("watch_order", set())
         self._fired["watch_order"] = {k for k in fired if k.startswith(today)}
-        hour, _, minute = start.partition(":")
-        if (now.hour, now.minute) < (int(hour), int(minute)):
-            return False
-        return f"{today} {start}" not in self._fired["watch_order"]
+        return self._within_window(start, now) and (
+            f"{today} {start}" not in self._fired["watch_order"]
+        )
 
-    async def _run_round(self, tasks: set[str], *, watch_order: bool = False) -> None:
-        # 一轮：刷新（复检）→ 按本 tick 触发的任务集合路由执行，观看自动模式到期时按顺序排当天这一轮
+    async def _run_round(
+        self, tasks: set[str], *, now: datetime, watch_order: bool = False
+    ) -> None:
+        # 一轮：刷新（复检）→ 按本 tick 触发的任务集合路由执行，观看自动模式命中开始时刻时按顺序排当天这一轮
         self._rounding = True
         try:
-            today = date.today().isoformat()
+            today = now.date().isoformat()
             for task in tasks:
                 if self.settings.task_mode(task) == "scheduled":
                     for t in self.settings.task_times(task):
-                        self._fired.setdefault(task, set()).add(f"{today} {t}")
+                        if self._within_window(t, now):
+                            self._fired.setdefault(task, set()).add(f"{today} {t}")
             if watch_order:
-                self._fired["watch_order"].add(
+                self._fired.setdefault("watch_order", set()).add(
                     f"{today} {self.settings.watch_order_start}"
                 )
             for worker in self.workers:
