@@ -200,10 +200,18 @@ a {
   box-sizing: border-box;
 }
 
-/* 设置页网格：三张任务卡并列，下方策略卡与账号卡独占整行 */
+/* 设置页网格：上排三任务并列，下排策略 + 账号 */
 .settings-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+
+.settings-grid-bottom {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 440px minmax(0, 1fr);
   gap: 12px;
   align-items: stretch;
 }
@@ -225,6 +233,9 @@ a {
 
 @media (max-width: 1200px) {
   .dash-main-grid {
+    grid-template-columns: 1fr;
+  }
+  .settings-grid-bottom {
     grid-template-columns: 1fr;
   }
 }

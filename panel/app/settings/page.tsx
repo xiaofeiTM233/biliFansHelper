@@ -1244,7 +1244,7 @@ export default function SettingsPage() {
           </SettingRow>
         </Card>
 
-        <Flex vertical gap={12}>
+        <div className="settings-grid-bottom">
           <Card title={<CardTitle icon={<ControlOutlined />}>全局策略</CardTitle>} extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>对所有账号生效</Typography.Text>} styles={CARD_STYLES}>
             <SettingRow label="亲密度阈值" desc="达标跳过，0 不限" tip="今日亲密度达到该值的牌子跳过任务，0 为不限制">
               <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.min_intimacy_threshold !== cur.min_intimacy_threshold}>
@@ -1349,7 +1349,7 @@ export default function SettingsPage() {
             ) : null}
             <div className="table-note">每个账号独立执行任务。触发方式、执行时刻与轮询间隔始终走全局，其余参数可通过「配置」按账号覆盖。</div>
           </Card>
-        </Flex>
+      </div>
       </div>
       </Form>
 
