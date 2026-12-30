@@ -1,6 +1,7 @@
 # main.py
 import asyncio
 import json
+import os
 from contextlib import asynccontextmanager
 from typing import Literal
 
@@ -420,4 +421,10 @@ if __name__ == "__main__":
     import uvicorn
 
     # 面板轮询接口频繁，访问日志会刷屏，只保留启动与错误日志
-    uvicorn.run(app, host="0.0.0.0", port=5700, access_log=False)
+    # 默认只监听回环地址，避免接口暴露到局域网；需要对外提供服务时用环境变量覆盖
+    uvicorn.run(
+        app,
+        host=os.environ.get("FANS_MEDAL_HOST", "127.0.0.1"),
+        port=5700,
+        access_log=False,
+    )
