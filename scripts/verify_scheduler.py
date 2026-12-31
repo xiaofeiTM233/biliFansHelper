@@ -424,7 +424,7 @@ async def main() -> None:
     )
     worker.queue_watch_order()
     queued = [(entry.room.room_id, entry.fixed_minutes) for entry in worker.watch_queue]
-    # 已选 200、100 排在前面，00:00 开始可排 9 个，空余位置按亲密度补上 300
+    # 已选 200、100 排在前面，排定时刻 12:00 到 24:00 可排 4 个，空余位置按亲密度补上 300
     assert queued == [(200, 150), (100, 150), (300, 150)], (
         f"观看顺序应按设置顺序固定时长并补排: {queued}"
     )
@@ -458,7 +458,7 @@ async def main() -> None:
     assert worker._past_new_day(date.today()) is False
     assert worker._past_new_day(date(2000, 1, 1)) is True
 
-    # 未设置房间时按亲密度从高到低自动选取，数量按开始时刻到 24:00 能排下的为准
+    # 未设置房间时按亲密度从高到低自动选取，数量按实际排定时刻到 24:00 能排下的为准
     stub.watched.clear()
     for room in worker.state.rooms.values():
         room.panel_checked, room.watch_done = False, False
@@ -466,7 +466,7 @@ async def main() -> None:
     worker.state.rooms[200].intimacy = 1500
     worker.state.rooms[300].intimacy = 900
     worker.settings.watch_order_rooms = []
-    worker.settings.watch_order_start = "21:00"
+    Clock.fixed = datetime.combine(date.today(), dtime(21, 0))
     worker.queue_watch_order()
     assert [entry.room.room_id for entry in worker.watch_queue] == [200], (
         "21:00 起到 24:00 只能排 1 个，应选亲密度最高的"
@@ -475,7 +475,7 @@ async def main() -> None:
     stub.watched.clear()
     for room in worker.state.rooms.values():
         room.panel_checked, room.watch_done = False, False
-    worker.settings.watch_order_start = "12:00"
+    Clock.fixed = datetime.combine(date.today(), dtime(12, 0))
     worker.queue_watch_order()
     assert [entry.room.room_id for entry in worker.watch_queue] == [200, 300, 100], (
         "应按亲密度从高到低选取"
@@ -501,6 +501,24 @@ async def main() -> None:
     worker.queue_watch_order()
     assert [entry.room.room_id for entry in worker.watch_queue] == [100], (
         "关闭补位后不应自动补排"
+    )
+    await worker.watch_runner
+
+    # 已选房间超过到 24:00 能排下的数量时当场丢弃后面的，不挂到跨天；手动指定房间插到等待队列最前
+    stub.watched.clear()
+    for room in worker.state.rooms.values():
+        room.panel_checked, room.watch_done = False, False
+    worker.settings.watch_order_autofill = True
+    worker.settings.watch_order_rooms = [300, 100, 200]
+    Clock.fixed = datetime.combine(date.today(), dtime(21, 0))
+    worker.queue_watch_order()
+    assert [entry.room.room_id for entry in worker.watch_queue] == [300], (
+        "21:00 起到 24:00 只能排 1 个，后面的房间应当场丢弃"
+    )
+    Clock.fixed = datetime.combine(date.today(), dtime(12, 0))
+    assert worker.ensure_watch(room_ids={200}, manual=True) == 1
+    assert [entry.room.room_id for entry in worker.watch_queue] == [200, 300], (
+        "手动执行观看应插到等待队列最前"
     )
     await worker.watch_runner
     worker.settings = settings

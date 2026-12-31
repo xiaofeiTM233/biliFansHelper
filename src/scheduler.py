@@ -705,11 +705,11 @@ class AccountWorker:
         *,
         manual: bool = False,
         fixed_minutes: int | None = None,
-        front: bool = False,
     ) -> int:
-        # 手动指定房间时排入串行观看队列；自动调度不经过此处，由 queue_watch_order 按顺序统一排队
-        # manual 为假时只排开播中的房间，fixed_minutes 指定时会话到点即切换下一个房间，front 为真时插到队首优先执行；返回本次新排入数
+        # 手动指定房间时插到等待队列最前；自动调度不经过此处，由 queue_watch_order 在开始时刻统一排定
+        # manual 为假时只排开播中的房间，fixed_minutes 指定时会话到点即切换下一个房间；返回本次新排入数
         added = 0
+        rooms = []
         for room in self.state.pending_rooms(self.settings):
             if room.room_id not in room_ids:
                 continue
@@ -717,7 +717,10 @@ class AccountWorker:
                 room, "watch"
             ):
                 continue
-            added += self._enqueue_watch(room, fixed_minutes, front)
+            rooms.append(room)
+        # 逐个插到队首会颠倒顺序，倒序插入使本次指定的房间按原顺序排在等待队列最前
+        for room in reversed(rooms):
+            added += self._enqueue_watch(room, fixed_minutes, front=True)
         if not added and room_ids:
             logger.info(
                 f"{self.account_tag} 观看任务无可排入房间：未开播、已完成、已排队或已在观看中"
@@ -758,12 +761,9 @@ class AccountWorker:
         self._ensure_watch_runner()
         return 1
 
-    def _watch_order_capacity(self) -> int:
-        # 按开始时刻到 24:00 的剩余时间估算能排几个房间，开始时刻不合法时视为 0
-        hour, _, minute = self.settings.watch_order_start.partition(":")
-        if not (hour.isdigit() and minute.isdigit()):
-            return 0
-        return max((24 * 60 - int(hour) * 60 - int(minute)) // WATCH_ORDER_MINUTES, 0)
+    def _watch_order_capacity(self, start: datetime) -> int:
+        # 按实际排定时刻到 24:00 的剩余时间估算能排几个房间，开始时刻已过或程序晚启动都按真实时间算
+        return max((24 * 60 - start.hour * 60 - start.minute) // WATCH_ORDER_MINUTES, 0)
 
     def _watch_order_candidates(self) -> list[RoomState]:
         # 自动补排的候选：待做房间里按亲密度从高到低排序，已观看完成或储满后未开启观看的不选
@@ -777,10 +777,11 @@ class AccountWorker:
         return candidates
 
     def queue_watch_order(self) -> None:
-        # 按设置的顺序把房间插到观看队列最前，每个房间固定观看 WATCH_ORDER_MINUTES 分钟，已完成的跳过，空余位置自动补排
+        # 到开始时刻按设置的顺序排定当天这一轮观看，排定后不再自动新增，只有手动执行观看可以插队
+        # 每个房间固定观看 WATCH_ORDER_MINUTES 分钟，已完成的跳过；到 24:00 排不下的房间当场丢弃，不挂到跨天
         start = datetime.now()
+        picked = []
         if self.settings.watch_order_rooms:
-            picked = []
             for room_id in self.settings.watch_order_rooms:
                 room = self.state.rooms.get(room_id)
                 if room is None:
@@ -792,23 +793,29 @@ class AccountWorker:
                 if room.watch_done:
                     continue
                 picked.append(room)
-        else:
-            picked = []
-        # 开启自动补位时，已选房间排在前面，到 24:00 还排得下的空余位置按亲密度从高到低补满
-        capacity = self._watch_order_capacity()
-        chosen = {room.room_id for room in picked}
-        if self.settings.watch_order_autofill:
+        capacity = self._watch_order_capacity(start)
+        chosen = len(picked)
+        # 开启自动补位时，已选房间排在前面，还能排下的空余位置按亲密度从高到低补满
+        if self.settings.watch_order_autofill and chosen < capacity:
+            chosen_ids = {room.room_id for room in picked}
             extra = [
                 room
                 for room in self._watch_order_candidates()
-                if room.room_id not in chosen
+                if room.room_id not in chosen_ids
             ]
-            picked += extra[: max(capacity - len(picked), 0)]
-            if extra and len(picked) > len(chosen):
+            picked += extra[: capacity - chosen]
+            if len(picked) > chosen:
                 logger.info(
-                    f"{self.account_tag} 观看顺序已选 {len(chosen)} 个，到 24:00 可排 {capacity} 个，"
-                    f"空余 {len(picked) - len(chosen)} 个位置按亲密度从高到低补位"
+                    f"{self.account_tag} 观看顺序已选 {chosen} 个，到 24:00 可排 {capacity} 个，"
+                    f"空余 {len(picked) - chosen} 个位置按亲密度从高到低补位"
                 )
+        if len(picked) > capacity:
+            dropped = [room.room_id for room in picked[capacity:]]
+            logger.info(
+                f"{self.account_tag} 观看顺序到 24:00 只排得下 {capacity} 个，"
+                f"丢弃后面的 {len(dropped)} 个房间: {dropped}"
+            )
+            picked = picked[:capacity]
         slots = []
         for room in reversed(picked):
             self._enqueue_watch(room, WATCH_ORDER_MINUTES, front=True)
