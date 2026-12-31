@@ -21,10 +21,15 @@ assert reloaded.like_cd == 5, "配置未落盘"
 settings.like_cd = 2
 save_settings(settings)
 
-# 越界值校验（like_cd 不接受负值）
+# 越界值校验（like_cd 不接受负值，单轮弹幕条数至少为 1）
 try:
     Settings(**{**settings.model_dump(), "like_cd": -5})
     raise AssertionError("like_cd 非法负值未被拦截")
+except ValueError:
+    pass
+try:
+    Settings(**{**settings.model_dump(), "danmaku_count": 0})
+    raise AssertionError("danmaku_count 为 0 未被拦截")
 except ValueError:
     pass
 

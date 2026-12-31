@@ -100,7 +100,7 @@ const OVERRIDE_NUMBERS: OverrideField[] = [
   { name: "like_cd", label: "点赞间隔", min: 0, unit: "秒", help: "同一房间两轮点赞之间的间隔" },
   { name: "like_rounds", label: "点赞轮数", min: 1, unit: "轮", help: "每个房间每天上报的轮数" },
   { name: "danmaku_cd", label: "弹幕发送间隔", min: 0, unit: "秒" },
-  { name: "danmaku_count", label: "单轮弹幕条数", min: 0, unit: "条", help: "0 表示关闭" },
+  { name: "danmaku_count", label: "单轮弹幕条数", min: 1, unit: "条", help: "每轮每个房间发送的条数" },
   { name: "min_intimacy_threshold", label: "今日亲密度阈值", min: 0, unit: "点", help: "0 表示不限制" },
 ];
 const OVERRIDE_LISTS: { name: ListField; label: string }[] = [
@@ -1128,19 +1128,8 @@ export default function SettingsPage() {
                 <SettingRow label="发送间隔" desc="同一房间两条之间">
                   <NumField name="danmaku_cd" min={0} unit="秒" />
                 </SettingRow>
-                <SettingRow
-                  label={
-                    <Space size={6}>
-                      单轮条数
-                      <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.danmaku_count !== cur.danmaku_count}>
-                        {({ getFieldValue }) => (getFieldValue("danmaku_count") === 0 ? <Tag color="warning">已关闭</Tag> : null)}
-                      </Form.Item>
-                    </Space>
-                  }
-                  desc="每轮每房间发送"
-                  tip="每轮每个房间发送的条数，0 为关闭"
-                >
-                  <NumField name="danmaku_count" min={0} unit="条" />
+                <SettingRow label="单轮条数" desc="每轮每房间发送" tip="每轮每个房间发送的条数，每房间每天最多发 10 条">
+                  <NumField name="danmaku_count" min={1} unit="条" />
                 </SettingRow>
                 <SettingRow label="弹幕内容" desc="文字与表情随机" tip="从文字弹幕与粉丝团表情中随机取用一条">
                   <Form.Item

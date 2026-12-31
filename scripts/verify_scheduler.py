@@ -365,7 +365,7 @@ async def main() -> None:
     stub.watched.clear()
     stub.beats_per_room = {100: 2, 200: 2}
     stub.beats.clear()
-    worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=0)
+    worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=1)
     worker.state.rooms[100].live_status = 1
     worker.state.rooms[100].reach_free_limit = False
     # 同一时刻只允许一个房间建立观看连接：前一个会话返回后下一个才开始，任何时刻活跃会话不超过一个
@@ -531,12 +531,6 @@ async def main() -> None:
     stub.danmaku_sent.clear()
     await worker.run_danmaku(room_ids={100})
     assert stub.danmaku_sent == [], "达到每日上限后不应再发"
-    # 单轮条数为 0 视为关闭
-    worker.settings = Settings(like_cd=0, danmaku_cd=0, danmaku_count=0)
-    room.danmaku_sent = 0
-    stub.danmaku_sent.clear()
-    await worker.run_danmaku(room_ids={100}, manual=True)
-    assert stub.danmaku_sent == [], "单轮条数为 0 应视为关闭"
     worker.settings = settings
 
     # 粉丝团表情按区间取该房间表情包序号：区间内可用表情与文字池一起随机，无权限与区间外的表情不进池

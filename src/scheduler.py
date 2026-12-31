@@ -506,9 +506,6 @@ class AccountWorker:
     ) -> None:
         # 弹幕任务：未开播的待做房间发满单轮条数，间隔 danmaku_cd，可按指定房间执行
         # 开播状态只约束自动调度，手动执行用户点名即发送；当日已发条数以工具自己的记录为准，面板进度仅作展示
-        # 单轮条数为 0 视为关闭
-        if self.settings.danmaku_count == 0:
-            return
         targets = [
             r
             for r in self.state.pending_rooms(self.settings)
