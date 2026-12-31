@@ -14,7 +14,7 @@ from src import state_cache
 from src.api import BiliApi, BiliApiError
 from src.config import Settings
 from src.log import setup_logging
-from src.scheduler import AccountWorker, RoomState, Scheduler, TaskProgress
+from src.scheduler import AccountWorker, Scheduler, TaskProgress
 
 setup_logging()
 
@@ -174,7 +174,7 @@ async def main() -> None:
     ), "弹幕次数应按实际发送累加，未达上限不记完成"
 
     # 跨天重置后 refresh 走全量回填；面板改为执行前按需拉取，建表时不应预拉
-    worker.state.reset_if_new_day()
+    worker.state.reset()
     worker.state.rooms.clear()
     await worker.refresh()
     assert set(worker.state.rooms) == {100, 200}
@@ -606,7 +606,6 @@ async def main() -> None:
                     "anchor_id": 2002,
                     "live_status": 2,
                     "light_source": 1,
-                    "day": date.today().isoformat(),
                 }
             ],
         }
@@ -647,8 +646,10 @@ async def main() -> None:
             scheduler.flush_state()
             assert not scheduler._dirty and state_cache.STATE_PATH.exists()
             saved = json.loads(state_cache.STATE_PATH.read_text(encoding="utf-8"))
-            assert "验收号" in [item["name"] for item in saved["accounts"].values()]
-            assert all("stats" in item for item in saved["accounts"].values()), (
+            accounts = saved["today"]["accounts"]
+            assert saved["today"]["day"] == date.today().isoformat(), "当日段应带日期"
+            assert "验收号" in [item["name"] for item in accounts.values()]
+            assert all("stats" in item for item in accounts.values()), (
                 "执行次数应随缓存落盘"
             )
             assert saved["medals"], "牌子状态应随缓存落盘"
@@ -657,14 +658,13 @@ async def main() -> None:
                 for item in saved["medals"].values()
                 for medal in item.values()
             )
-            # 跨天后读取：账号 uid 与昵称、牌子状态保留，rooms 里的任务状态丢弃
-            saved["day"] = "2000-01-01"
+            # 跨天后读取：当日段整体丢弃，账号 uid 与昵称随建表重新获取，牌子状态保留
+            saved["today"]["day"] = "2000-01-01"
             state_cache.STATE_PATH.write_text(
                 json.dumps(saved, ensure_ascii=False), encoding="utf-8"
             )
             accounts, medals = state_cache.load_state()
-            entry = next(iter(accounts.values()))
-            assert entry["uid"] == 42 and "rooms" not in entry, "跨天应只保留账号信息"
+            assert accounts == {}, "跨天后当日段应整段丢弃"
             assert medals, "跨天后牌子状态应保留"
         finally:
             state_cache.STATE_PATH = original_path
@@ -707,51 +707,23 @@ async def main() -> None:
         "首页遇到未开播项应停止翻页"
     )
 
-    # 跨天重置只看 stats.day：恢复缓存时丢弃非当天的房间，即使第一个房间已被面板盖成今天也整表清空
-    fresh = AccountWorker("重置验收", "k", None, settings)
-    fresh.restore_cache(
-        {
-            "uid": 7,
-            "name": "重置验收",
-            "stats": {"day": "2000-01-01"},
-            "rooms": [
-                {
-                    "room_id": 1,
-                    "anchor_id": 1,
-                    "day": "2000-01-01",
-                    "panel_checked": True,
-                },
-                {"room_id": 2, "anchor_id": 2, "day": date.today().isoformat()},
-            ],
-        }
-    )
-    assert [r.room_id for r in fresh.state.rooms.values()] == [2], (
-        "恢复缓存应丢弃非当天的房间"
-    )
-    fresh.state.rooms[1] = RoomState(
-        room_id=1, anchor_id=1, day=date.today().isoformat()
-    )
-    fresh.state.reset_if_new_day()
-    assert (
-        not fresh.state.rooms and fresh.state.stats.day == date.today().isoformat()
-    ), "跨天重置不应因单个房间的 day 为今天而保留整表"
-
-    # 跨天清理：前一天的房间、统计、触发记录与观看排队清空，执行中的点赞任务被终止，当天重复调用不再清理
+    # 跨天清理：前一天的房间、统计、触发记录与观看排队清空，执行中的点赞任务被终止
+    # 以调度层的日期标记判断，同一天重复调用不再清理，跨天后才清空
     worker.queue_watch_order()
     assert worker.watch_queue, "跨天前应有观看排队"
     pending = asyncio.create_task(asyncio.sleep(60))
     worker.like_tasks[100] = pending
-    worker.state.stats.day = "2000-01-01"
-    for room in worker.state.rooms.values():
-        room.day = "2000-01-01"
     scheduler._fired["danmaku"] = {"2000-01-01 04:00"}
+    scheduler.on_new_day()
+    assert worker.state.rooms and worker.watch_queue, "同一天重复调用不应清理"
+    scheduler._day = date(2000, 1, 1)
+    for w in scheduler.workers:
+        w._day = date(2000, 1, 1)
     scheduler.on_new_day()
     assert not worker.state.rooms and not worker.watch_queue and not scheduler._fired, (
         "跨天应清空房间、排队与触发记录"
     )
-    assert worker.state.stats.day == date.today().isoformat(), (
-        "跨天后统计应归属新的一天"
-    )
+    assert worker.state.stats.danmaku_sent == 0, "跨天后统计应归零"
     await asyncio.sleep(0)
     assert pending.cancelled(), "跨天应终止执行中的点赞任务"
 

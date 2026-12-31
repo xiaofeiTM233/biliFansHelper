@@ -65,7 +65,7 @@ assert [s.room_id for s in state.pending_rooms(settings)] == [100]
 state.apply_task_panel(100, {"is_lighted": False, "task_info": []})
 assert state.pending_rooms(settings) == []
 
-# 重新点亮并验证任务计数
+# 重新点亮并验证任务计数：弹幕与观看是否做完只看工具自己的记录，面板进度仅作展示
 state.apply_task_panel(
     100,
     {
@@ -77,8 +77,10 @@ state.apply_task_panel(
         ],
     },
 )
-assert state.pending_count("sendDanmu") == 0
-assert state.pending_count("like") == 1
+assert state.pending_count("sendDanmu") == 2, "面板已完成不应代替工具自己的发送记录"
+state.rooms[100].danmaku_sent = 10
+assert state.pending_count("sendDanmu") == 1
+assert state.pending_count("like") == 2
 
 # 黑名单剔除
 settings.blacklist = [1001]

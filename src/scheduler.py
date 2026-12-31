@@ -59,8 +59,7 @@ class MedalState(BaseModel):
 
 
 class DailyStats(BaseModel):
-    # 当日由本工具执行完成的次数，跨天清零，同日随缓存落盘以便重启后沿用
-    day: str = ""
+    # 当日由本工具执行完成的次数，同日随缓存落盘以便重启后沿用，跨天由调度器重建
     danmaku_sent: int = 0
     danmaku_done: int = 0
     like_done: int = 0
@@ -104,7 +103,6 @@ class RoomState(BaseModel):
     panel_checked: bool = False
     # 今日执行失败的任务类型，再次执行成功后清除，跨天随状态表重置
     failed_tasks: list[str] = Field(default_factory=list)
-    day: str = ""
 
     def medal_state(self) -> MedalState:
         return MedalState(
@@ -131,12 +129,10 @@ class AccountState:
         self.medals: dict[int, MedalState] = {}
         self.stats = DailyStats()
 
-    def reset_if_new_day(self) -> None:
-        today = date.today().isoformat()
-        # 房间状态与执行次数同属一天，以 stats.day 为唯一依据一起重置；不能看单个房间的 day，面板拉取会把它盖成今天
-        if self.stats.day != today:
-            self.rooms.clear()
-            self.stats = DailyStats(day=today)
+    def reset(self) -> None:
+        # 当日执行记录整体作废，牌子点亮与储值状态保留在 medals 里跨天沿用
+        self.rooms.clear()
+        self.stats = DailyStats()
 
     def apply_panel_medal(self, medal: dict) -> None:
         # panel 条目建档，字段按实际响应容错提取
@@ -165,7 +161,6 @@ class AccountState:
         if living is not None:
             # 轮播等其他取值与未开播同样处理，路由与界面只区分是否直播中
             state.live_status = 1 if int(living) == 1 else 0
-        state.day = date.today().isoformat()
 
     def apply_task_panel(self, room_id: int, panel: dict) -> None:
         # GetActivatedMedalInfo 回填任务进度与免费亲密度上限标志
@@ -194,7 +189,6 @@ class AccountState:
                 )
             state.tasks[jump_type] = progress
         state.panel_checked = True
-        state.day = date.today().isoformat()
 
     def pending_rooms(self, settings) -> list[RoomState]:
         # 节流过滤：满级、牌子全灰、阈值达标与名单剔除；某类任务是否已做过由各任务按工具自己的当日记录判断
@@ -273,6 +267,8 @@ class AccountWorker:
         self.on_change: Callable[[], None] | None = None
         # 启动时是否已从本地缓存恢复状态表
         self.restored = False
+        # 当日清理标记，刷新前据此判断是否跨天
+        self._day = date.today()
 
     def _merged_settings(self) -> Settings:
         return Settings(**{**self.global_settings.model_dump(), **self.overrides})
@@ -282,8 +278,7 @@ class AccountWorker:
         self.settings = self._merged_settings()
 
     def restore_cache(self, entry: dict | None, medals: dict | None = None) -> bool:
-        # 跨天缓存只剩 uid、昵称与牌子状态时也沿用，状态表由建表重建
-        # 同一天的缓存直接恢复状态表与账号信息，启动时跳过登录验证与建表请求
+        # 缓存由调用方按日期整段过滤，这里只负责回填：牌子状态跨天有效，账号信息与当日执行记录只在同一天内恢复
         for room_id, fields in (medals or {}).items():
             try:
                 self.state.medals[int(room_id)] = MedalState(**fields)
@@ -293,7 +288,7 @@ class AccountWorker:
             return False
         self.uid = int(entry.get("uid") or 0)
         self.state.name = entry.get("name") or self.state.name
-        # 同日缓存带上当日执行次数，字段缺失或损坏时从零计数
+        # 字段缺失或损坏时从零计数
         try:
             self.state.stats = DailyStats(**(entry.get("stats") or {}))
         except (ValidationError, TypeError):
@@ -302,9 +297,6 @@ class AccountWorker:
             try:
                 room = RoomState(**item)
             except (ValidationError, TypeError):
-                continue
-            # 只恢复今天的房间：day 为其他日期的是跨天前的旧状态，即使缓存文件的 day 已写成今天也不能沿用
-            if room.day != date.today().isoformat():
                 continue
             # 开播状态不缓存，恢复后一律由接口重新拉取，避免沿用已过期的缓存值
             room.live_status = 0
@@ -817,10 +809,11 @@ class AccountWorker:
 
     def on_new_day(self) -> None:
         # 跨天清理：清空前一天的房间与统计、当日表情缓存，终止点赞与状态刷新任务，观看排队整体作废
-        # 当天已清理过则不重复；正在进行的观看会话不中断，开始前已保证当天内能做满固定时长
-        if self.state.stats.day == date.today().isoformat():
+        # 以记录的日期判断是否已跨天，同一天内重复调用不再清理；正在进行的观看会话不中断，开始前已保证当天内能做满固定时长
+        if self._day == date.today():
             return
-        self.state.reset_if_new_day()
+        self._day = date.today()
+        self.state.reset()
         self.emotes.clear()
         for task in (*self.like_tasks.values(), *self.status_tasks.values()):
             task.cancel()
@@ -931,6 +924,8 @@ class Scheduler:
         self._rounding = False
         # 定时任务当日已触发的标记，按任务名分组，跨天自动清理
         self._fired: dict[str, set[str]] = {}
+        # 跨天清理标记，同一天只清理一次
+        self._day = date.today()
         self._cache, self._medals = load_state()
         self._dirty = False
 
@@ -1127,6 +1122,10 @@ class Scheduler:
 
     def on_new_day(self) -> None:
         # 过了零点：清空前一天的触发记录与各账号任务状态，终止执行中的点赞，观看排队作废，随即落盘
+        # 程序挂起错过零点时，各账号刷新前也会调用，同一天只清理一次
+        if self._day == date.today():
+            return
+        self._day = date.today()
         logger.info("[调度] 跨天重置状态")
         self._fired.clear()
         for worker in self.workers:
