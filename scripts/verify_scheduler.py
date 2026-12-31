@@ -283,7 +283,7 @@ async def main() -> None:
         "panel 未开播且关注页未命中应保持未开播"
     )
 
-    # 点赞后不当场复检，独立任务延后拉面板；未显示完成只报错不伪造进度，当天不再重试
+    # 点赞后不当场复检，独立任务延后拉面板；面板未计入只影响展示，不改判执行结果且当天不重试
     stub.drop_like_rooms.add(300)
     worker.start_like(room_ids={300})
     await worker.like_tasks[300]
@@ -294,11 +294,11 @@ async def main() -> None:
     assert not worker.state.rooms[300].tasks["like"].done, (
         "面板未确认时不应伪造成已完成"
     )
-    assert "like" in worker.state.rooms[300].failed_tasks, (
-        "面板未确认的点赞应标为今日失败"
+    assert "like" not in worker.state.rooms[300].failed_tasks, (
+        "面板未计入不应把已发出的点赞改判为失败"
     )
-    # 刷新任务状态是独立事件：只拉面板输出主播信息，点名任务时才报告正常或异常，不改变当天判定
-    await worker.refresh_room_status(worker.state.rooms[300], report="like")
+    # 刷新任务状态是独立事件：只拉面板更新展示数据，不改变当天判定
+    await worker.refresh_room_status(worker.state.rooms[300])
     assert worker.state.rooms[300].like_reported, "刷新状态不应改变当天不再点赞的判定"
     # 指定房间的手动刷新走任务状态事件，逐房间回填面板并输出主播当前信息
     worker.state.rooms[300].panel_checked = False
