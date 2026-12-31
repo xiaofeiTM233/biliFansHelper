@@ -443,18 +443,12 @@ async def main() -> None:
     assert not scheduler._watch_order_due(start), "同一窗口只触发一次"
 
     # 距下一天不足一个固定时长时不开始观看，按整分钟判断：21:30:20 还有 149.67 分钟视为足额，21:30:40 不足
-    entry = scheduler_mod._WatchEntry(
-        worker.state.rooms[200], 150, date.today().isoformat()
-    )
     for moment, expected in ((dtime(21, 30, 20), True), (dtime(21, 30, 40), False)):
         Clock.fixed = datetime.combine(date.today(), moment)
-        assert worker._watch_startable(entry) is expected, (
+        assert worker._watch_startable() is expected, (
             f"{moment} 的观看可开始判断应为 {expected}"
         )
     Clock.fixed = datetime.combine(date.today(), dtime(12, 0))
-    assert not worker._watch_startable(entry._replace(day="2000-01-01")), (
-        "前一天的排队不应再执行"
-    )
     assert worker._past_new_day(date.today()) is False
     assert worker._past_new_day(date(2000, 1, 1)) is True
 

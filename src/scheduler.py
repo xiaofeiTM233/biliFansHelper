@@ -107,18 +107,16 @@ class RoomState(BaseModel):
 
 
 class _WatchEntry(NamedTuple):
-    # 观看队列项：fixed_minutes 为 None 表示看到面板完成或下播，否则看到固定时长为止；day 为排入当日，跨天后作废
+    # 观看队列项：fixed_minutes 为 None 表示看到面板完成或下播，否则看到固定时长为止
     room: RoomState
     fixed_minutes: int | None
-    day: str = ""
 
 
 class AccountState:
     # 单账号状态表：panel 建档、任务面板回填、每日重置与节流过滤
 
-    def __init__(self, name: str = "", uid: int = 0):
+    def __init__(self, name: str = ""):
         self.name = name
-        self.uid = uid
         self.rooms: dict[int, RoomState] = {}
         # 牌子状态按房间号单独保存，跨天重置状态表时保留并随缓存落盘
         self.medals: dict[int, MedalState] = {}
@@ -128,7 +126,6 @@ class AccountState:
         today = date.today().isoformat()
         # 房间状态与执行次数同属一天，以 stats.day 为唯一依据一起重置；不能看单个房间的 day，面板拉取会把它盖成今天
         if self.stats.day != today:
-            logger.info(f"[调度] [{self.uid or self.name}账号] 跨天重置状态")
             self.rooms.clear()
             self.stats = DailyStats(day=today)
 
@@ -251,7 +248,7 @@ class AccountWorker:
         self.settings = self._merged_settings()
         self.enabled = enabled
         self.api = BiliApi(access_key, session)
-        self.state = AccountState(name, uid)
+        self.state = AccountState(name)
         self.uid = uid
         self.watch_tasks: dict[int, asyncio.Task] = {}
         # 观看串行队列：并发多房间服务端只结算一路，同一时刻只保持一个会话，其余房间排队
@@ -344,7 +341,6 @@ class AccountWorker:
             return
         mine = await self.api.login_verify()
         self.uid = int(mine.get("mid") or self.uid or 0)
-        self.state.uid = self.uid
         self.state.name = mine.get("name") or self.state.name
         await self._fill_all_tasks()
         pending = self.state.pending_rooms(self.settings)
@@ -689,7 +685,7 @@ class AccountWorker:
             and self.watch_current.room_id == room.room_id
         ):
             return 0
-        entry = _WatchEntry(room, fixed_minutes, date.today().isoformat())
+        entry = _WatchEntry(room, fixed_minutes)
         if front:
             self.watch_queue.appendleft(entry)
         else:
@@ -747,8 +743,8 @@ class AccountWorker:
     async def _watch_runner(self) -> None:
         # 逐个房间建立会话，上一个结束（面板完成、下播或固定时长到）后才开始下一个
         while self.watch_queue:
-            # 排队已跨天或距下一天不足一个固定时长时，剩余排队整体作废，不再建立会话
-            if not self._watch_startable(self.watch_queue[0]):
+            # 距下一天按整分钟不足一个固定时长时不开始新会话，直接清空剩余排队
+            if not self._watch_startable():
                 self.watch_queue.clear()
                 self.watch_queued.clear()
                 return
@@ -784,28 +780,15 @@ class AccountWorker:
             task.cancel()
         self.status_tasks.clear()
 
-    def _watch_startable(self, entry: _WatchEntry) -> bool:
-        # 跨天时程序挂起未及时清理的排队不再执行；距下一天按整分钟不足一个固定时长时不开始，会话不会跨到下一天
-        if entry.day != date.today().isoformat():
-            logger.info(
-                f"[调度] {self.account_tag} 跨天作废 {len(self.watch_queue)} 个未执行观看任务"
-            )
-            return False
+    def _watch_startable(self) -> bool:
+        # 排定时已按到 24:00 的容量裁好队列，正常不会有未执行项留到跨天；此处仅在剩余整分钟不足一个固定时长时静默停止
         midnight = datetime.combine(date.today() + timedelta(days=1), dtime())
         left = round((midnight - datetime.now()).total_seconds() / 60)
-        if left < WATCH_ORDER_MINUTES:
-            logger.info(
-                f"[调度] {self.account_tag} 剩余时长不足 {WATCH_ORDER_MINUTES} 分钟，取消 {len(self.watch_queue)} 个未执行观看任务"
-            )
-            return False
-        return True
+        return left >= WATCH_ORDER_MINUTES
 
     def _past_new_day(self, day: date) -> bool:
-        # 日期与任务开始时不同即已跨天，前一天的房间状态已被清空，调用方据此立即停止
-        if date.today() == day:
-            return False
-        logger.info(f"[调度] {self.account_tag} 跨天终止本轮剩余任务")
-        return True
+        # 日期与任务开始时不同即已跨天，前一天的房间状态已被清空，调用方据此静默停止
+        return date.today() != day
 
     def on_new_day(self) -> None:
         # 跨天清理：清空前一天的房间与统计、当日表情缓存，终止点赞与状态刷新任务，观看排队整体作废
@@ -1121,7 +1104,7 @@ class Scheduler:
 
     def on_new_day(self) -> None:
         # 过了零点：清空前一天的触发记录与各账号任务状态，终止执行中的点赞，观看排队作废，随即落盘
-        logger.info("[调度] 跨天清空任务状态并终止执行中的任务")
+        logger.info("[调度] 跨天重置状态")
         self._fired.clear()
         for worker in self.workers:
             worker.on_new_day()
