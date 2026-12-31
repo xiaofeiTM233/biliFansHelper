@@ -67,6 +67,15 @@ class DailyStats(BaseModel):
     watch_done: int = 0
 
 
+def _describe_progress(progress: TaskProgress | None) -> str:
+    # 任务进度文案：已完成直接标注，否则给出面板上的已完成/上限
+    if progress is None:
+        return "无"
+    if progress.done:
+        return "已完成"
+    return f"{progress.got}/{progress.limit}" if progress.limit else "未完成"
+
+
 class RoomState(BaseModel):
     room_id: int
     anchor_id: int
@@ -435,7 +444,7 @@ class AccountWorker:
         await self._refresh_live_status()
         self._touch()
         if room_ids is not None:
-            # 指定房间刷新走任务状态事件，逐房间在日志输出主播当前信息，多个房间之间留出间隔避免触发风控
+            # 指定房间刷新逐房间回填面板并在日志输出当前状态，多个房间之间留出间隔避免触发风控
             targets = [r for r in self.state.rooms.values() if r.room_id in room_ids]
         elif panels:
             targets = list(self.state.rooms.values())
@@ -446,7 +455,7 @@ class AccountWorker:
                 await asyncio.sleep(PANEL_FETCH_CD)
             # 全量刷新只回填不逐房间刷屏
             if room_ids is not None:
-                await self.refresh_room_status(room)
+                await self.refresh_room_status(room, log=True)
             else:
                 await self._fetch_task_panel(room)
 
@@ -637,12 +646,33 @@ class AccountWorker:
             if self.status_tasks.get(room.room_id) is asyncio.current_task():
                 del self.status_tasks[room.room_id]
 
-    async def refresh_room_status(self, room: RoomState) -> None:
-        # 只把面板结果写回状态表供页面展示，不额外打印日志，避免与任务结果日志重复
+    async def refresh_room_status(self, room: RoomState, *, log: bool = False) -> None:
+        # 把面板结果写回状态表供页面展示；手动刷新指定房间时 log 为真，逐房间输出当前状态供核对
         # 跨天重置后状态表已换成新对象，旧房间不再刷新
         if self.state.rooms.get(room.room_id) is not room:
             return
-        await self._fetch_task_panel(room)
+        if not await self._fetch_task_panel(room):
+            return
+        if not log:
+            return
+        live = "直播中" if room.live_status == 1 else "未开播"
+        lighting = (
+            "全灰" if not room.is_lighted else "半灰" if room.light_source else "点亮"
+        )
+        storage = "储值已满" if room.reach_free_limit else f"储值 {room.free_intimacy}"
+        tasks = "，".join(
+            f"{TASK_NAMES[key]} {_describe_progress(room.tasks.get(jump_type))}"
+            for key, jump_type in (
+                ("danmaku", "sendDanmu"),
+                ("like", "like"),
+                ("watch", "watchLive"),
+            )
+        )
+        logger.info(
+            f"{self.account_tag}{self._room_tag(room)} 当前状态：{live}，"
+            f"粉丝牌 Lv.{room.medal_level}（{lighting}），今日亲密度 {room.today_feed}，"
+            f"亲密度 {room.intimacy}/{room.next_intimacy}，{storage}，{tasks}"
+        )
 
     def ensure_watch(
         self,
@@ -1085,7 +1115,6 @@ class Scheduler:
         rooms = set(room_ids) if room_ids else None
         self._rounding = True
         try:
-            logger.info(f"[调度] 开始刷新：{_scope_text(rooms)}")
             for worker in self.workers:
                 if account is not None and worker.state.name != account:
                     continue
@@ -1098,7 +1127,6 @@ class Scheduler:
                     await worker.refresh(rooms, panels=True)
                 except BiliApiError as e:
                     logger.error(f"{worker.account_tag} 刷新失败: {e}")
-            logger.info(f"[调度] 完成刷新：{_scope_text(rooms)}")
         finally:
             self._rounding = False
 
