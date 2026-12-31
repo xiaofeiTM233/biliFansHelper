@@ -29,6 +29,17 @@ _TASK_PROGRESS = re.compile(r"(\d+)\s*/\s*(\d+)")
 ROUTED_TASKS = ("sendDanmu", "like", "watchLive")
 # 日志里任务类型的名称
 TASK_LABELS = {"sendDanmu": "弹幕", "like": "点赞", "watchLive": "观看"}
+# 调度日志里任务类型的名称，键为调度层使用的任务名
+TASK_NAMES = {"danmaku": "弹幕任务", "like": "点赞任务", "watch": "观看任务"}
+
+
+def _scope_text(rooms: set[int] | None) -> str:
+    # 调度日志里的调用范围：不带房间为全部房间，否则列出房间号
+    if not rooms:
+        return "全部房间"
+    return "房间 " + "、".join(str(r) for r in sorted(rooms))
+
+
 # 手动全量刷新时逐房间拉取任务面板的间隔，避免短时间大量请求触发风控
 PANEL_FETCH_CD = 0.5
 # 状态表只在内存里变更，每隔该秒数统一回写一次，避免并发任务同一秒内触发几十次写文件
@@ -127,7 +138,7 @@ class AccountState:
         today = date.today().isoformat()
         # 房间状态与执行次数同属一天，以 stats.day 为唯一依据一起重置；不能看单个房间的 day，面板拉取会把它盖成今天
         if self.stats.day != today:
-            logger.info(f"[{self.name}] 跨天重置状态表")
+            logger.info(f"[{self.name}账号] 跨天重置状态表")
             self.rooms.clear()
             self.stats = DailyStats(day=today)
 
@@ -325,12 +336,12 @@ class AccountWorker:
 
     @property
     def account_tag(self) -> str:
-        # 日志里账号统一以「uid-昵称」标识，登录验证前拿不到 uid 时只显示昵称
-        return f"[{self.uid}-{self.state.name}]" if self.uid else f"[{self.state.name}]"
+        # 日志里账号统一以「uid账号」标识，登录验证前拿不到 uid 时用昵称代替
+        return f"[{self.uid or self.state.name}账号]"
 
     def _room_tag(self, room: RoomState) -> str:
-        # 日志里房间统一以「房间号-昵称」标识，只有数字 id 不便对照是哪个主播
-        return f"[{room.room_id}-{room.nick}]" if room.nick else f"[{room.room_id}]"
+        # 日志里房间统一以「房间号房间」标识
+        return f"[{room.room_id}房间]"
 
     async def bootstrap(self) -> None:
         # 固定流程：登录验证 → panel 建档 → 任务面板执行前按需拉取
@@ -526,6 +537,7 @@ class AccountWorker:
                     f"{self.account_tag}{self._room_tag(room)} 无可用弹幕内容，跳过"
                 )
                 continue
+            logger.info(f"{self.account_tag}{self._room_tag(room)} 正在执行弹幕任务")
             sent = 0
             # 补足到每日上限为止，已发条数取工具自己的记录，不依赖面板是否已计入
             remaining = DANMAKU_DAILY_LIMIT - room.danmaku_sent
@@ -610,6 +622,7 @@ class AccountWorker:
             return False
         if not manual and room.live_status != 1:
             return False
+        logger.info(f"{self.account_tag}{self._room_tag(room)} 正在执行点赞任务")
         for attempt in range(self.settings.like_rounds):
             if attempt:
                 await asyncio.sleep(self.settings.like_cd)
@@ -902,6 +915,7 @@ class AccountWorker:
         # 建会话前只复核牌子状态，全灰或储满后未开启观看的房间不再建立心跳；是否开始不取决于面板进度
         if not self._prepare_room(room, "watch"):
             return
+        logger.info(f"{self.account_tag}{self._room_tag(room)} 正在执行观看任务")
         loop = asyncio.get_running_loop()
         beats = 0
         try:
@@ -1127,8 +1141,11 @@ class Scheduler:
         # manual 仅由操作列单行执行携带以跳过开播状态路由，顶部触发仍按自动逻辑
         # 多房间共用一次刷新，任务面板由各类任务执行前按需拉取，不逐房间重复拉全量 panel
         rooms = set(room_ids) if room_ids else None
+        selected = [t for t in TASK_NAMES if task in ("all", t)]
+        scope = _scope_text(rooms)
         self._rounding = True
         try:
+            workers = []
             for worker in self.workers:
                 if account is not None and worker.state.name != account:
                     continue
@@ -1139,30 +1156,35 @@ class Scheduler:
                     continue
                 try:
                     await worker.refresh()
-                    if task in ("all", "like"):
-                        worker.start_like(room_ids=rooms, manual=manual)
-                        # 点赞是后台串行任务，等它跑完再记完成，否则完成日志会先于点赞动作出现
-                        like_tasks = {id(t): t for t in worker.like_tasks.values()}
-                        if like_tasks:
-                            await asyncio.gather(
-                                *like_tasks.values(), return_exceptions=True
-                            )
-                    if task in ("all", "watch"):
-                        # 不带房间时按自动逻辑排当天这一轮，指定房间时直接观看所选房间
-                        if rooms is None:
-                            worker.queue_watch_order()
-                        else:
-                            worker.ensure_watch(rooms, manual=manual)
-                    if task in ("all", "danmaku"):
-                        await worker.run_danmaku(room_ids=rooms, manual=manual)
+                    workers.append(worker)
                 except BiliApiError as e:
-                    logger.error(f"{worker.account_tag} 手动任务失败: {e}")
-            scope = (
-                f"{task}/{account or '全部账号'}/{len(rooms) if rooms else '全部房间'}"
-            )
-            # 到这里弹幕与点赞已执行完毕，观看只完成排队，会话由串行队列在后台依次进行
-            note = "，观看会话由队列依次执行" if task in ("all", "watch") else ""
-            logger.info(f"[调度] 手动任务完成：{scope}{note}")
+                    logger.error(f"{worker.account_tag} 刷新失败，本轮跳过: {e}")
+            for name in selected:
+                logger.info(f"[调度] 开始执行{TASK_NAMES[name]}：{scope}")
+                for worker in workers:
+                    try:
+                        if name == "like":
+                            worker.start_like(room_ids=rooms, manual=manual)
+                            # 点赞是后台串行任务，等它跑完再记完成，否则完成日志会先于点赞动作出现
+                            like_tasks = {id(t): t for t in worker.like_tasks.values()}
+                            if like_tasks:
+                                await asyncio.gather(
+                                    *like_tasks.values(), return_exceptions=True
+                                )
+                        elif name == "watch":
+                            # 不带房间时按自动逻辑排当天这一轮，指定房间时直接观看所选房间
+                            if rooms is None:
+                                worker.queue_watch_order()
+                            else:
+                                worker.ensure_watch(rooms, manual=manual)
+                        else:
+                            await worker.run_danmaku(room_ids=rooms, manual=manual)
+                    except BiliApiError as e:
+                        logger.error(
+                            f"{worker.account_tag} {TASK_NAMES[name]}失败: {e}"
+                        )
+                note = "，会话由队列依次执行" if name == "watch" else ""
+                logger.info(f"[调度] 完成执行{TASK_NAMES[name]}：{scope}{note}")
         finally:
             self._rounding = False
 
@@ -1175,6 +1197,7 @@ class Scheduler:
         rooms = set(room_ids) if room_ids else None
         self._rounding = True
         try:
+            logger.info(f"[调度] 开始刷新：{_scope_text(rooms)}")
             for worker in self.workers:
                 if account is not None and worker.state.name != account:
                     continue
@@ -1186,9 +1209,8 @@ class Scheduler:
                 try:
                     await worker.refresh(rooms, panels=True)
                 except BiliApiError as e:
-                    logger.error(f"{worker.account_tag} 手动刷新失败: {e}")
-            scope = f"{account or '全部账号'}/{len(rooms) if rooms else '全部房间'}"
-            logger.info(f"[调度] 手动刷新完成：{scope}")
+                    logger.error(f"{worker.account_tag} 刷新失败: {e}")
+            logger.info(f"[调度] 完成刷新：{_scope_text(rooms)}")
         finally:
             self._rounding = False
 
@@ -1258,6 +1280,14 @@ class Scheduler:
                 self._fired.setdefault("watch_order", set()).add(
                     f"{today} {self.settings.watch_order_start}"
                 )
+            # 只有定时触发的任务才通知，自动模式每轮都经过这里不打印
+            scheduled = [
+                t
+                for t in TASK_NAMES
+                if t in tasks and self.settings.task_mode(t) == "scheduled"
+            ]
+            for name in scheduled:
+                logger.info(f"[调度] 开始执行{TASK_NAMES[name]}：全部房间")
             for worker in self.workers:
                 if not worker.enabled:
                     continue
@@ -1271,5 +1301,7 @@ class Scheduler:
                         worker.start_like()
                 except BiliApiError as e:
                     logger.error(f"{worker.account_tag} 本轮失败: {e}")
+            for name in scheduled:
+                logger.info(f"[调度] 完成执行{TASK_NAMES[name]}：全部房间")
         finally:
             self._rounding = False
