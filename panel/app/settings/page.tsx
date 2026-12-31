@@ -233,7 +233,7 @@ function SettingRow({
   ) : null;
   return (
     <Flex align="center" justify="space-between" gap={12} className="setting-row" style={{ padding: "7px 0" }}>
-      <div style={{ flex: "0 0 110px", minWidth: 0 }}>
+      <div style={{ flex: "0 0 auto", minWidth: 110 }}>
         <div style={{ fontSize: 14, lineHeight: "22px" }}>{label}</div>
         {tip ? <Tooltip title={tip}>{descNode}</Tooltip> : descNode}
       </div>
