@@ -564,35 +564,24 @@ class AccountWorker:
         self, room_ids: set[int] | None = None, *, manual: bool = False
     ) -> None:
         # 点赞任务：开播中的待做房间每天按 like_rounds 轮上报；like_cd=-1 表示关闭
-        # 开播状态只约束自动调度，手动执行用户点名即上报；没有可执行房间时记下原因明细，避免只见触发不见动静
+        # 开播状态只约束自动调度，手动执行用户点名即上报；自动模式每轮都会经过这里，没有可执行房间时静默返回
         if self.settings.like_cd == -1:
-            logger.info(f"{self.account_tag} 点赞已关闭（点赞间隔为 -1），跳过")
             return
         targets = []
-        reasons: dict[str, int] = {}
         for room in self.state.pending_rooms(self.settings):
             if room_ids is not None and room.room_id not in room_ids:
                 continue
-            reason = ""
-            if not manual and room.live_status != 1:
-                reason = "未开播"
-            elif room.like_reported:
-                reason = "今日已上报"
-            elif not self._storage_allows(room, "like"):
-                reason = "牌子储满"
-            if reason:
-                reasons[reason] = reasons.get(reason, 0) + 1
+            if (
+                (not manual and room.live_status != 1)
+                or room.like_reported
+                or not self._storage_allows(room, "like")
+            ):
                 continue
             existed = self.like_tasks.get(room.room_id)
             if existed and not existed.done():
-                reasons["正在执行中"] = reasons.get("正在执行中", 0) + 1
                 continue
             targets.append(room)
         if not targets:
-            detail = "，".join(f"{k} {v} 个" for k, v in reasons.items())
-            logger.info(
-                f"{self.account_tag} 点赞任务无可执行房间：{detail or '无待做房间'}"
-            )
             return
         # 多房间由同一个后台任务串行上报，同一房间的去重键仍指向这个任务
         task = asyncio.create_task(self._like_rooms(targets, manual=manual))
