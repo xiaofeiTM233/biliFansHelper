@@ -46,19 +46,27 @@ async def main() -> None:
         assert medal, "粉丝牌列表为空"
         room_id = medal["room_info"]["room_id"]
         target_id = medal["medal"]["target_id"]
-        print(f"首个粉丝牌: {medal['anchor_info']['nick_name']} room={room_id} target={target_id}")
+        print(
+            f"首个粉丝牌: {medal['anchor_info']['nick_name']} room={room_id} target={target_id}"
+        )
         print(f"panel anchor_info 键: {sorted(medal['anchor_info'].keys())}")
 
         panel = await api.get_activated_medal_info(room_id, target_id)
-        print(f"任务面板: {panel.get('name')} 亲密度 {panel.get('intimacy')}/{panel.get('next_intimacy')} "
-              f"免费亲密度已满={panel.get('reach_free_intimacy_limit')}")
+        print(
+            f"任务面板: {panel.get('name')} 亲密度 {panel.get('intimacy')}/{panel.get('next_intimacy')} "
+            f"免费亲密度已满={panel.get('reach_free_intimacy_limit')}"
+        )
         for task in panel.get("task_info", []):
-            print(f"  任务 {task.get('jump_type')}: {task.get('sub_title')} done={task.get('is_done')}")
+            print(
+                f"  任务 {task.get('jump_type')}: {task.get('sub_title')} done={task.get('is_done')}"
+            )
 
         room = await api.get_info_by_room(room_id)
         info = room["room_info"]
-        print(f"房间详情: area_id={info.get('area_id')} parent_area_id={info.get('parent_area_id')} "
-              f"live_status={info.get('live_status')} up_session={info.get('up_session', '')[:40]}")
+        print(
+            f"房间详情: area_id={info.get('area_id')} parent_area_id={info.get('parent_area_id')} "
+            f"live_status={info.get('live_status')} up_session={info.get('up_session', '')[:40]}"
+        )
         print("verify api live: OK")
 
 

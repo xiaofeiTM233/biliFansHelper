@@ -10,30 +10,43 @@ from src.scheduler import AccountState
 state = AccountState("验收")
 
 # panel 建档
-state.apply_panel_medal({
-    "room_info": {"room_id": 100, "living_status": 1},
-    "anchor_info": {"nick_name": "主播A"},
-    "medal": {"target_id": 1001, "level": 20, "today_feed": 5, "intimacy": 770, "next_intimacy": 8760},
-})
-state.apply_panel_medal({
-    "room_info": {"room_id": 200, "living_status": 0},
-    "anchor_info": {"nick_name": "主播B"},
-    "medal": {"target_id": 2002, "level": 120, "today_feed": 0},
-})
+state.apply_panel_medal(
+    {
+        "room_info": {"room_id": 100, "living_status": 1},
+        "anchor_info": {"nick_name": "主播A"},
+        "medal": {
+            "target_id": 1001,
+            "level": 20,
+            "today_feed": 5,
+            "intimacy": 770,
+            "next_intimacy": 8760,
+        },
+    }
+)
+state.apply_panel_medal(
+    {
+        "room_info": {"room_id": 200, "living_status": 0},
+        "anchor_info": {"nick_name": "主播B"},
+        "medal": {"target_id": 2002, "level": 120, "today_feed": 0},
+    }
+)
 assert set(state.rooms) == {100, 200}
 
 # 任务面板回填
-state.apply_task_panel(100, {
-    "intimacy": 800,
-    "next_intimacy": 8760,
-    "reach_free_intimacy_limit": False,
-    "task_info": [
-        {"jump_type": "sendDanmu", "sub_title": "每日上限 0/10", "is_done": False},
-        {"jump_type": "like", "sub_title": "每日上限 0/10", "is_done": False},
-        {"jump_type": "watchLive", "sub_title": "每日上限 0/10", "is_done": False},
-        {"jump_type": "sendGift", "sub_title": "每日上限 0/999", "is_done": False},
-    ],
-})
+state.apply_task_panel(
+    100,
+    {
+        "intimacy": 800,
+        "next_intimacy": 8760,
+        "reach_free_intimacy_limit": False,
+        "task_info": [
+            {"jump_type": "sendDanmu", "sub_title": "每日上限 0/10", "is_done": False},
+            {"jump_type": "like", "sub_title": "每日上限 0/10", "is_done": False},
+            {"jump_type": "watchLive", "sub_title": "每日上限 0/10", "is_done": False},
+            {"jump_type": "sendGift", "sub_title": "每日上限 0/999", "is_done": False},
+        ],
+    },
+)
 room = state.rooms[100]
 assert room.tasks["sendDanmu"].got == 0 and room.tasks["sendDanmu"].limit == 10
 assert "sendGift" not in room.tasks, "投喂类不应进入状态表"
@@ -53,10 +66,17 @@ state.apply_task_panel(100, {"is_lighted": False, "task_info": []})
 assert state.pending_rooms(settings) == []
 
 # 重新点亮并验证任务计数
-state.apply_task_panel(100, {"is_lighted": True, "reach_free_intimacy_limit": False, "task_info": [
-    {"jump_type": "sendDanmu", "sub_title": "每日上限 10/10", "is_done": True},
-    {"jump_type": "like", "sub_title": "每日上限 0/10", "is_done": False},
-]})
+state.apply_task_panel(
+    100,
+    {
+        "is_lighted": True,
+        "reach_free_intimacy_limit": False,
+        "task_info": [
+            {"jump_type": "sendDanmu", "sub_title": "每日上限 10/10", "is_done": True},
+            {"jump_type": "like", "sub_title": "每日上限 0/10", "is_done": False},
+        ],
+    },
+)
 assert state.pending_count("sendDanmu") == 0
 assert state.pending_count("like") == 1
 
