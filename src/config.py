@@ -30,8 +30,8 @@ class Settings(BaseModel):
         default_factory=lambda: ["04:00", "10:00", "18:00"]
     )
     like_times: list[str] = Field(default_factory=list)
-    # 点赞间隔秒，-1 表示关闭；点赞总量固定 300 次（30x10）不进配置
-    like_cd: int = Field(default=2, ge=-1)
+    # 点赞间隔秒，每轮 300 次点赞的总量固定不进配置；是否执行只由触发方式决定
+    like_cd: int = Field(default=2, ge=0)
     # 每个房间每天点赞上报的轮数，每轮上报一次 click_time=300
     like_rounds: int = Field(default=1, ge=1, le=20)
     # 弹幕间隔秒与单轮条数；每房间每日上限固定 10 条，不进配置

@@ -570,10 +570,8 @@ class AccountWorker:
     def start_like(
         self, room_ids: set[int] | None = None, *, manual: bool = False
     ) -> None:
-        # 点赞任务：开播中的待做房间每天按 like_rounds 轮上报；like_cd=-1 表示关闭
+        # 点赞任务：开播中的待做房间每天按 like_rounds 轮上报，是否执行只由触发方式决定
         # 开播状态只约束自动调度，手动执行用户点名即上报；自动模式每轮都会经过这里，没有可执行房间时静默返回
-        if self.settings.like_cd == -1:
-            return
         targets = []
         for room in self.state.pending_rooms(self.settings):
             if room_ids is not None and room.room_id not in room_ids:

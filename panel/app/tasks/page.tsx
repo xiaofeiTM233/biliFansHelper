@@ -136,7 +136,6 @@ function canRunTask(room: Room, type: string, settings: Settings | null): boolea
   if (roomStatus(room, settings) !== "pending") return false;
   if (taskFinished(room, type)) return false;
   if (type === "sendDanmu") return (settings?.danmaku_count ?? 1) !== 0;
-  if (type === "like") return settings?.like_cd !== -1;
   return true;
 }
 
@@ -160,7 +159,6 @@ function taskHint(room: Room, type: string, settings: Settings | null): string {
   if (type === "sendDanmu" && (settings?.danmaku_count ?? 1) === 0) {
     return "弹幕已关闭";
   }
-  if (type === "like" && settings?.like_cd === -1) return "点赞已关闭";
   if (!autoRouted(room, type)) return "自动调度跳过，可手动执行";
   return "可执行";
 }

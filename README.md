@@ -57,7 +57,7 @@ uv run python main.py
 | 定时时刻 `danmaku_times` / `like_times` | 定时模式下的触发时间，格式 `HH:MM`，如 `["04:00", "18:00"]` |
 | 弹幕间隔与条数 `danmaku_cd` / `danmaku_count` | 两次弹幕间隔秒数、单轮发送条数 |
 | 弹幕内容 `danmaku_pool` / `danmaku_emote_range` | 文字池列表 + 粉丝团表情序号区间（从 1 开始，`[起, 止]` 含两端，留空不用表情） |
-| 点赞 `like_cd` / `like_rounds` | 点赞间隔秒数（`-1` 关闭）与每房间每天上报轮数 |
+| 点赞 `like_cd` / `like_rounds` | 同一房间两轮点赞的间隔秒数与每房间每天上报轮数 |
 | 顺序观看 `watch_order_start` / `watch_order_rooms` | 每天开始顺序观看的时刻与直播间号列表，时刻留空则不启用 |
 | 亲密度阈值 `min_intimacy_threshold` | 今日亲密度达到该数值的牌子跳过不做，`0` 表示不限制 |
 | 白名单 / 黑名单 `whitelist` / `blacklist` | 填主播 uid；白名单非空时只做白名单内的主播 |

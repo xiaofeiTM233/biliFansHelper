@@ -97,7 +97,7 @@ const WATCH_AUTO_DESC = "到达开始时间按顺序观看一轮";
 
 // 与后端 ACCOUNT_OVERRIDE_FIELDS 保持一致，模式、时刻与 interval 只走全局
 const OVERRIDE_NUMBERS: OverrideField[] = [
-  { name: "like_cd", label: "点赞间隔", min: -1, unit: "秒", help: "-1 表示关闭" },
+  { name: "like_cd", label: "点赞间隔", min: 0, unit: "秒", help: "同一房间两轮点赞之间的间隔" },
   { name: "like_rounds", label: "点赞轮数", min: 1, unit: "轮", help: "每个房间每天上报的轮数" },
   { name: "danmaku_cd", label: "弹幕发送间隔", min: 0, unit: "秒" },
   { name: "danmaku_count", label: "单轮弹幕条数", min: 0, unit: "条", help: "0 表示关闭" },
@@ -657,7 +657,6 @@ export default function SettingsPage() {
   const [overrideTarget, setOverrideTarget] = useState<Account | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [draft, setDraft] = useState<FormValues | null>(null);
-  const [likeCdBeforeOff, setLikeCdBeforeOff] = useState<number>(2);
   const [customInterval, setCustomInterval] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
@@ -1186,40 +1185,14 @@ export default function SettingsPage() {
 
         <Card title={<CardTitle icon={<LikeOutlined />}>点赞任务</CardTitle>} extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>仅开播房间</Typography.Text>} styles={CARD_STYLES}>
           <TaskTriggerRows task="like" onChange={autosave} />
-                <SettingRow label="启用点赞" desc="关闭后跳过点赞">
-                  <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.like_cd !== cur.like_cd}>
-                    {({ getFieldValue }) => (
-                      <Flex align="center" gap={8}>
-                        {getFieldValue("like_cd") === -1 ? <Tag color="warning">已关闭</Tag> : null}
-                        <Switch
-                          checked={getFieldValue("like_cd") !== -1}
-                          onChange={(checked) => {
-                            const current = Number(form.getFieldValue("like_cd"));
-                            if (checked) {
-                              form.setFieldValue("like_cd", likeCdBeforeOff >= 0 ? likeCdBeforeOff : 2);
-                            } else {
-                              if (current >= 0) setLikeCdBeforeOff(current);
-                              form.setFieldValue("like_cd", -1);
-                            }
-                            syncDraft();
-                          }}
-                        />
-                      </Flex>
-                    )}
-                  </Form.Item>
-                </SettingRow>
-                <SettingRow label="点赞轮数" desc="每轮 300 次点赞" tip="每个房间每天上报的轮数，每轮固定 300 次点赞">
-                  <NumField name="like_rounds" min={1} unit="轮" />
-                </SettingRow>
-                <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.like_cd !== cur.like_cd}>
-                  {({ getFieldValue }) => (
-                    <SettingRow label="点赞间隔" desc={getFieldValue("like_cd") === -1 ? "启用点赞后可编辑" : "同一房间两轮之间"}>
-                      <Form.Item name="like_cd" noStyle rules={[{ required: true, message: "请填写数值" }]}>
-                        <InputNumber min={-1} addonAfter="秒" style={{ width: 120 }} disabled={getFieldValue("like_cd") === -1} />
-                      </Form.Item>
-                    </SettingRow>
-                  )}
-                </Form.Item>
+          <SettingRow label="点赞轮数" desc="每轮 300 次点赞" tip="每个房间每天上报的轮数，每轮固定 300 次点赞">
+            <NumField name="like_rounds" min={1} unit="轮" />
+          </SettingRow>
+          <SettingRow label="点赞间隔" desc="同一房间两轮之间">
+            <Form.Item name="like_cd" noStyle rules={[{ required: true, message: "请填写数值" }]}>
+              <InputNumber min={0} addonAfter="秒" style={{ width: 120 }} />
+            </Form.Item>
+          </SettingRow>
         </Card>
 
         <Card title={<CardTitle icon={<PlayCircleOutlined />}>观看任务</CardTitle>} extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>单线程顺序观看</Typography.Text>} styles={CARD_STYLES}>
