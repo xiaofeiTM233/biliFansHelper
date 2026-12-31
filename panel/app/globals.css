@@ -116,6 +116,19 @@ a {
   align-items: stretch;
 }
 
+/* 没有账号卡时日志卡独占整行，否则右侧会空出一列 */
+.dash-main-grid.is-solo {
+  grid-template-columns: 1fr;
+}
+
+/* 账号卡固定堆叠在左列，避免与日志卡按行交替落位 */
+.dash-main-accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
 .dash-acct-body {
   display: flex;
   align-items: center;

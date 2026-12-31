@@ -434,12 +434,12 @@ export default function DashboardPage() {
       </Flex>
 
       {error && (
-        <Card size="small" styles={{ body: { padding: "12px 16px", marginBottom: 16 } }}>
+        <Card size="small" style={{ marginBottom: 16 }} styles={{ body: { padding: "12px 16px" } }}>
           <Typography.Text type="danger">连接后端失败：{error}</Typography.Text>
         </Card>
       )}
       {!error && medals.length === 0 && (
-        <Card size="small" styles={{ body: { padding: "12px 16px", marginBottom: 16 } }}>
+        <Card size="small" style={{ marginBottom: 16 }} styles={{ body: { padding: "12px 16px" } }}>
           <Flex align="center" gap={12} wrap>
             <Typography.Text type="secondary">还没有账号，先到设置页添加账号。</Typography.Text>
             <Button size="small" onClick={() => router.push("/settings")}>
@@ -543,109 +543,113 @@ export default function DashboardPage() {
         />
       </section>
 
-      <div className="dash-main-grid">
-        {medals.map((account) => {
-          const accountStatus = status.find((item) => item.account === account.account);
-          const accountSummary = summarize(account.rooms);
-          const accountEffective = account.rooms.filter((room) => !isMaxLevel(room)).length;
-          const totalTasks = accountEffective * TASK_TYPES.length;
-          const doneTasks = TASK_TYPES.reduce((sum, type) => sum + accountSummary.doneByType[type], 0);
-          const executed = accountStatus ? (accountStatus.danmaku_done ?? 0) + (accountStatus.like_done ?? 0) + (accountStatus.watch_done ?? 0) : 0;
-          const intimacy = doneTasks * 10;
-          const accountUid = accounts.find((item) => item.name === account.account)?.uid;
-          const medalWallUrl = accountUid ? `${MEDAL_WALL_URL}?tid=${accountUid}` : MEDAL_WALL_URL;
-          return (
-            <Card
-              key={account.account}
-              size="small"
-              styles={{ body: { padding: 0 } }}
-              title={
-                <Flex align="center" gap={10}>
-                  <span
-                    style={{
-                      width: 36,
-                      height: 36,
-                      borderRadius: "50%",
-                      display: "grid",
-                      placeItems: "center",
-                      flexShrink: 0,
-                      fontSize: 14,
-                      fontWeight: 600,
-                      background: "#3b5bdb",
-                      color: "#fff",
-                    }}
-                  >
-                    {avatarText(account.account)}
-                  </span>
-                  <span style={{ fontSize: 18, fontWeight: 600 }}>{account.account}</span>
-                  <span style={{ fontSize: 13, color: "var(--ant-color-text-tertiary)", fontVariantNumeric: "tabular-nums" }}>
-                    {accountUid ? `uid ${accountUid}` : ""}
-                  </span>
-                </Flex>
-              }
-              extra={
-                <a
-                  href={medalWallUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title={accountUid ? "在 B 站查看粉丝勋章墙" : "在 B 站查看粉丝勋章墙（未获取到 uid）"}
-                  style={{ color: "var(--ant-color-text-tertiary)", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 4 }}
+      <div className={medals.length === 0 ? "dash-main-grid is-solo" : "dash-main-grid"}>
+        {medals.length > 0 && (
+          <div className="dash-main-accounts">
+            {medals.map((account) => {
+              const accountStatus = status.find((item) => item.account === account.account);
+              const accountSummary = summarize(account.rooms);
+              const accountEffective = account.rooms.filter((room) => !isMaxLevel(room)).length;
+              const totalTasks = accountEffective * TASK_TYPES.length;
+              const doneTasks = TASK_TYPES.reduce((sum, type) => sum + accountSummary.doneByType[type], 0);
+              const executed = accountStatus ? (accountStatus.danmaku_done ?? 0) + (accountStatus.like_done ?? 0) + (accountStatus.watch_done ?? 0) : 0;
+              const intimacy = doneTasks * 10;
+              const accountUid = accounts.find((item) => item.name === account.account)?.uid;
+              const medalWallUrl = accountUid ? `${MEDAL_WALL_URL}?tid=${accountUid}` : MEDAL_WALL_URL;
+              return (
+                <Card
+                  key={account.account}
+                  size="small"
+                  styles={{ body: { padding: 0 } }}
+                  title={
+                    <Flex align="center" gap={10}>
+                      <span
+                        style={{
+                          width: 36,
+                          height: 36,
+                          borderRadius: "50%",
+                          display: "grid",
+                          placeItems: "center",
+                          flexShrink: 0,
+                          fontSize: 14,
+                          fontWeight: 600,
+                          background: "#3b5bdb",
+                          color: "#fff",
+                        }}
+                      >
+                        {avatarText(account.account)}
+                      </span>
+                      <span style={{ fontSize: 18, fontWeight: 600 }}>{account.account}</span>
+                      <span style={{ fontSize: 13, color: "var(--ant-color-text-tertiary)", fontVariantNumeric: "tabular-nums" }}>
+                        {accountUid ? `uid ${accountUid}` : ""}
+                      </span>
+                    </Flex>
+                  }
+                  extra={
+                    <a
+                      href={medalWallUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={accountUid ? "在 B 站查看粉丝勋章墙" : "在 B 站查看粉丝勋章墙（未获取到 uid）"}
+                      style={{ color: "var(--ant-color-text-tertiary)", fontSize: 13, display: "inline-flex", alignItems: "center", gap: 4 }}
+                    >
+                      {account.rooms.length} 个牌子
+                      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                        <path d="M15 3h6v6" />
+                        <path d="M10 14L21 3" />
+                      </svg>
+                    </a>
+                  }
                 >
-                  {account.rooms.length} 个牌子
-                  <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                    <path d="M15 3h6v6" />
-                    <path d="M10 14L21 3" />
-                  </svg>
-                </a>
-              }
-            >
-              <div className="dash-acct-body">
-                <div style={{ width: 160, flexShrink: 0, display: "flex", justifyContent: "center" }}>
-                  <Progress type="dashboard" percent={totalTasks ? Math.round((doneTasks / totalTasks) * 100) : 0} size={160} strokeWidth={9} strokeColor={COLOR_OK} />
-                </div>
-                <div className="dash-task-panel">
-                  {TASK_TYPES.map((type) => (
-                    <TaskRow
-                      key={type}
-                      color={TASK_COLORS[type]}
-                      name={TASK_LABELS[type]}
-                      done={accountSummary.doneByType[type]}
-                      total={accountEffective}
-                      meta={
-                        <>
+                  <div className="dash-acct-body">
+                    <div style={{ width: 160, flexShrink: 0, display: "flex", justifyContent: "center" }}>
+                      <Progress type="dashboard" percent={totalTasks ? Math.round((doneTasks / totalTasks) * 100) : 0} size={160} strokeWidth={9} strokeColor={COLOR_OK} />
+                    </div>
+                    <div className="dash-task-panel">
+                      {TASK_TYPES.map((type) => (
+                        <TaskRow
+                          key={type}
+                          color={TASK_COLORS[type]}
+                          name={TASK_LABELS[type]}
+                          done={accountSummary.doneByType[type]}
+                          total={accountEffective}
+                          meta={
+                            <>
+                              <MetaItem>
+                                未完成 <b>{accountStatus ? accountStatus[`pending_${TASK_PARAM[type]}`] : accountEffective - accountSummary.doneByType[type]}</b> 个
+                              </MetaItem>
+                              <MetaItem>
+                                执行 <b>{accountStatus ? accountStatus[`${TASK_PARAM[type]}_done`] : 0}</b> 轮
+                              </MetaItem>
+                            </>
+                          }
+                        />
+                      ))}
+                      <TaskRow
+                        color={COLOR_OK}
+                        name="任务"
+                        done={doneTasks}
+                        total={totalTasks}
+                        meta={
                           <MetaItem>
-                            未完成 <b>{accountStatus ? accountStatus[`pending_${TASK_PARAM[type]}`] : accountEffective - accountSummary.doneByType[type]}</b> 个
+                            剩余 <b>{accountStatus ? accountStatus.pending : totalTasks - doneTasks}</b> 个任务
                           </MetaItem>
-                          <MetaItem>
-                            执行 <b>{accountStatus ? accountStatus[`${TASK_PARAM[type]}_done`] : 0}</b> 轮
-                          </MetaItem>
-                        </>
-                      }
-                    />
-                  ))}
-                  <TaskRow
-                    color={COLOR_OK}
-                    name="任务"
-                    done={doneTasks}
-                    total={totalTasks}
-                    meta={
-                      <MetaItem>
-                        剩余 <b>{accountStatus ? accountStatus.pending : totalTasks - doneTasks}</b> 个任务
-                      </MetaItem>
-                    }
-                  />
-                </div>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "12px 24px", borderTop: "1px solid var(--ant-color-split)", fontSize: 13, color: "var(--ant-color-text-tertiary)" }}>
-                <span>今日已执行 {executed} 次任务，获取亲密度 {intimacy} 点</span>
-                <Button size="small" type="link" onClick={openTasks} style={{ padding: 0 }}>
-                  查看任务面板 →
-                </Button>
-              </div>
-            </Card>
-          );
-        })}
+                        }
+                      />
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, padding: "12px 24px", borderTop: "1px solid var(--ant-color-split)", fontSize: 13, color: "var(--ant-color-text-tertiary)" }}>
+                    <span>今日已执行 {executed} 次任务，获取亲密度 {intimacy} 点</span>
+                    <Button size="small" type="link" onClick={openTasks} style={{ padding: 0 }}>
+                      查看任务面板 →
+                    </Button>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        )}
 
         <Card size="small" title="最近日志" styles={{ body: { padding: "12px 24px" } }} extra={<Button size="small" type="link" onClick={() => router.push("/logs")} style={{ padding: 0 }}>全部日志</Button>}>
           {logs.length === 0 ? (
