@@ -2,6 +2,7 @@
 "use client";
 
 import { api } from "@/lib/api";
+import { useRealtime } from "@/lib/realtime";
 import {
   Account,
   AccountMedals,
@@ -234,11 +235,21 @@ export default function DashboardPage() {
     }
   }, []);
 
+  // 实时通道可用时只靠 state 与 snapshot 事件触发重拉，不再定时轮询
+  const realtime = useRealtime((event) => {
+    if (event.type === "snapshot" || event.type === "state") void refresh();
+  });
+
   useEffect(() => {
-    refresh();
-    const timer = setInterval(refresh, 5000);
-    return () => clearInterval(timer);
+    void refresh();
   }, [refresh]);
+
+  // 实时通道断开或不可用期间退回定时轮询
+  useEffect(() => {
+    if (realtime) return;
+    const timer = setInterval(() => void refresh(), 5000);
+    return () => clearInterval(timer);
+  }, [realtime, refresh]);
 
   const manualRefresh = async () => {
     setRefreshing(true);

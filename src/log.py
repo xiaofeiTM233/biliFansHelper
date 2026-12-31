@@ -4,24 +4,25 @@ from collections import deque
 
 from loguru import logger
 
+from .events import bus
 from .paths import BASE_DIR
 
 LOG_DIR = BASE_DIR / "logs"
 BUFFER_SIZE = 500
 
-# 环形缓冲保存最近日志，/api/logs 从这里拉取，避免每次读文件
+# 环形缓冲保存最近日志，/api/logs 从这里拉取，避免每次读文件；WS 在线时同一份内容按条推给面板
 _buffer: deque[dict] = deque(maxlen=BUFFER_SIZE)
 
 
 def _buffer_sink(message) -> None:
     record = message.record
-    _buffer.append(
-        {
-            "time": record["time"].strftime("%Y-%m-%d %H:%M:%S"),
-            "level": record["level"].name,
-            "message": record["message"],
-        }
-    )
+    entry = {
+        "time": record["time"].strftime("%Y-%m-%d %H:%M:%S"),
+        "level": record["level"].name,
+        "message": record["message"],
+    }
+    _buffer.append(entry)
+    bus.publish("log", **entry)
 
 
 def setup_logging() -> None:

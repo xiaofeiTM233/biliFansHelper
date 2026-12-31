@@ -2,6 +2,7 @@
 "use client";
 
 import { api } from "@/lib/api";
+import { useRealtime } from "@/lib/realtime";
 import { LogItem } from "@/lib/types";
 import { Button, Card, Empty, Flex, Input, Select, Tag, theme } from "antd";
 import { FileTextOutlined } from "@ant-design/icons";
@@ -14,6 +15,9 @@ const LEVEL_COLOR: Record<string, string> = {
   ERROR: "error",
 };
 
+// 与服务端环形缓冲大小一致，实时追加时据此裁掉最旧的条目
+const LOG_LIMIT = 500;
+
 export default function LogsPage() {
   const { token } = theme.useToken();
   const [logs, setLogs] = useState<LogItem[]>([]);
@@ -23,7 +27,7 @@ export default function LogsPage() {
 
   const refresh = useCallback(async () => {
     try {
-      const data = await api<LogItem[]>("/api/logs?n=500");
+      const data = await api<LogItem[]>(`/api/logs?n=${LOG_LIMIT}`);
       setLogs(data.slice().reverse());
     } catch {
       // 后端未就绪时保持当前内容，下轮重试
@@ -32,11 +36,26 @@ export default function LogsPage() {
     }
   }, []);
 
+  // 实时通道可用时新日志逐条推送到页首，不再定时拉取；重连后的 snapshot 全量拉一次补齐断线期间的缺口
+  const realtime = useRealtime((event) => {
+    if (event.type === "log") {
+      const { time, level: itemLevel, message } = event;
+      setLogs((prev) => [{ time, level: itemLevel, message }, ...prev].slice(0, LOG_LIMIT));
+    } else if (event.type === "snapshot") {
+      void refresh();
+    }
+  });
+
   useEffect(() => {
-    refresh();
-    const timer = setInterval(refresh, 3000);
-    return () => clearInterval(timer);
+    void refresh();
   }, [refresh]);
+
+  // 实时通道断开或不可用期间退回定时轮询
+  useEffect(() => {
+    if (realtime) return;
+    const timer = setInterval(() => void refresh(), 3000);
+    return () => clearInterval(timer);
+  }, [realtime, refresh]);
 
   const filtered = useMemo(() => {
     const kw = keyword.trim().toLowerCase();

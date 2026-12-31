@@ -2,6 +2,7 @@
 "use client";
 
 import { api } from "@/lib/api";
+import { useRealtime } from "@/lib/realtime";
 import {
   AccountMedals,
   DAILY_FEED_MAX,
@@ -479,11 +480,21 @@ export default function TasksPage() {
     }
   }, []);
 
+  // 实时通道可用时只靠 state 与 snapshot 事件触发重拉，不再定时轮询
+  const realtime = useRealtime((event) => {
+    if (event.type === "snapshot" || event.type === "state") void load();
+  });
+
   useEffect(() => {
-    load();
-    const timer = setInterval(load, 5000);
-    return () => clearInterval(timer);
+    void load();
   }, [load]);
+
+  // 实时通道断开或不可用期间退回定时轮询
+  useEffect(() => {
+    if (realtime) return;
+    const timer = setInterval(() => void load(), 5000);
+    return () => clearInterval(timer);
+  }, [realtime, load]);
 
   const trigger = async (payload: RunPayload, key: string, label: string) => {
     setRunning(key);

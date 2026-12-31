@@ -1,5 +1,6 @@
 # src/cors.py
 import re
+from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import Response
@@ -13,6 +14,18 @@ LOOPBACK_ORIGIN = re.compile(r"^http://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$"
 
 def origin_allowed(origin: str, configured: list[str]) -> bool:
     return origin in configured or LOOPBACK_ORIGIN.match(origin) is not None
+
+
+def websocket_origin_allowed(
+    origin: str | None, host: str | None, configured: list[str]
+) -> bool:
+    # 浏览器对 WebSocket 不做同源拦截，未启用令牌时任何站点都能连上来读到日志，握手阶段按 HTTP 同一口径自行校验来源
+    # 无 Origin 的不是浏览器页面，与 HTTP 中间件一致直接放行；同源页面经局域网 IP 等非回环地址访问时不在白名单内，按 Host 判定
+    if not origin:
+        return True
+    if urlsplit(origin).netloc == host:
+        return True
+    return origin_allowed(origin, configured)
 
 
 class OriginAccessMiddleware:

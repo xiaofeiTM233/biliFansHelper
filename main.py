@@ -6,15 +6,17 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 import aiohttp
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
+from starlette.websockets import WebSocketDisconnect
 
 from src.api import BiliApi, BiliApiError
-from src.auth import require_token
+from src.auth import require_token, token_matches
 from src.config import ACCOUNT_OVERRIDE_FIELDS, Settings, load_settings, save_settings
-from src.cors import OriginAccessMiddleware
+from src.cors import OriginAccessMiddleware, websocket_origin_allowed
+from src.events import bus
 from src.log import get_recent_logs, logger, setup_logging
 from src.paths import BASE_DIR, RESOURCE_DIR
 from src.scheduler import AccountWorker, Scheduler
@@ -255,6 +257,7 @@ async def update_settings(patch: dict) -> dict:
         setattr(scheduler.settings, key, getattr(merged, key))
     save_settings(scheduler.settings)
     scheduler.refresh_settings()
+    bus.publish("state")
     return scheduler.settings.model_dump()
 
 
@@ -350,6 +353,7 @@ async def update_account(uid: int, payload: dict) -> dict:
         if "overrides" in payload:
             worker.overrides = dict(account.get("overrides") or {})
             worker.refresh_settings()
+    bus.publish("state")
     return account_public(account)
 
 
@@ -399,7 +403,40 @@ async def get_logs(n: int = 200) -> list[dict]:
     return get_recent_logs(n)
 
 
+# WS 单独成组：浏览器端无法给 WebSocket 自定义 Authorization 头，令牌改走查询参数，因此不挂 require_token 依赖
+ws_router = APIRouter(prefix="/api")
+
+
+@ws_router.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket) -> None:
+    settings = websocket.app.state.settings
+    headers = websocket.headers
+    if not websocket_origin_allowed(
+        headers.get("origin"), headers.get("host"), settings.allow_origins
+    ):
+        await websocket.close(code=4403)
+        return
+    if settings.access_token and not token_matches(
+        websocket.query_params.get("token"), settings.access_token
+    ):
+        await websocket.close(code=4401)
+        return
+    await websocket.accept()
+    queue = bus.subscribe()
+    try:
+        # 连接即推一条快照让面板全量拉取，补齐断线期间错过的变更，之后只按事件增量刷新
+        await websocket.send_json({"type": "snapshot"})
+        # 本端点从不调用 receive，客户端断开后 uvicorn 不会静默吞掉后续 send，而是让 send 抛 WebSocketDisconnect，据此退出并释放订阅
+        while True:
+            await websocket.send_json(await queue.get())
+    except WebSocketDisconnect:
+        pass
+    finally:
+        bus.unsubscribe(queue)
+
+
 app.include_router(api_router)
+app.include_router(ws_router)
 
 
 if PANEL_DIR.exists():
@@ -422,7 +459,7 @@ if PANEL_DIR.exists():
 if __name__ == "__main__":
     import uvicorn
 
-    # 面板轮询接口频繁，访问日志会刷屏，只保留启动与错误日志
+    # 面板在实时推送不可用时退回轮询，访问日志会刷屏，只保留启动与错误日志
     # 默认只监听回环地址，避免接口暴露到局域网；需要对外提供服务时用环境变量覆盖
     uvicorn.run(
         app,

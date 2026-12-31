@@ -20,6 +20,7 @@ from .api import (
     HeartbeatSignUnavailable,
 )
 from .config import _TASK_MODES, Settings
+from .events import bus
 from .log import logger
 from .state_cache import load_state, save_state
 
@@ -42,6 +43,8 @@ def _scope_text(rooms: set[int] | None) -> str:
 PANEL_FETCH_CD = 0.5
 # 状态表只在内存里变更，每隔该秒数统一回写一次，避免并发任务同一秒内触发几十次写文件
 STATE_FLUSH_INTERVAL = 60
+# 状态变更推送给 WS 面板的节流间隔：一轮任务里逐房间的多次变更合并为一条，面板收到后统一重拉
+STATE_PUSH_INTERVAL = 1.0
 
 
 class TaskProgress(BaseModel):
@@ -928,6 +931,7 @@ class Scheduler:
         self._day = date.today()
         self._cache, self._medals = load_state()
         self._dirty = False
+        self._state_push: asyncio.TimerHandle | None = None
 
     def add_account(
         self,
@@ -960,8 +964,19 @@ class Scheduler:
         return hashlib.sha256(access_key.encode()).hexdigest()[:16]
 
     def mark_dirty(self) -> None:
-        # 只置标记不做 IO，落盘交给 flush_state
+        # 只置标记不做 IO，落盘交给 flush_state；同时节流推送一条 state 事件，间隔内的后续变更由已排期的推送一并覆盖
         self._dirty = True
+        if self._state_push is not None:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._state_push = loop.call_later(STATE_PUSH_INTERVAL, self._push_state)
+
+    def _push_state(self) -> None:
+        self._state_push = None
+        bus.publish("state")
 
     def flush_state(self) -> None:
         # 状态表落盘，同一天内重启直接恢复；写成功才清脏标记，失败由下一轮定时器重试

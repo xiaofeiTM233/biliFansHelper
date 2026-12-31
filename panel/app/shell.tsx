@@ -7,6 +7,7 @@ import type { MenuProps } from "antd";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode, type SVGProps } from "react";
 import { connect, DEFAULT_API_BASE, logout, resetAll, useConnection, verify } from "@/lib/connection";
+import { startRealtime, stopRealtime, useRealtimeStatus } from "@/lib/realtime";
 
 // antd 会向图标注入 item-icon 类名，必须透传到 svg，菜单项才会按规则留出图标与文字的间距
 function MenuIcon({ children, ...props }: SVGProps<SVGSVGElement> & { children: ReactNode }) {
@@ -250,6 +251,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     void verify();
   }, []);
+  // 实时通道随 HTTP 连接状态开关：令牌验证通过后才建 WS，断开或令牌失效时随之关闭且不再重连
+  useEffect(() => {
+    if (status === "connected") startRealtime();
+    else stopRealtime();
+  }, [status]);
 
   if (status === "checking") {
     return (
@@ -267,6 +273,7 @@ function MainLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { token } = theme.useToken();
   const { connection } = useConnection();
+  const realtime = useRealtimeStatus();
   const [collapsed, setCollapsed] = useState(false);
   // 页面会以 .html 地址直接打开，去掉后缀才能与预渲染时的路径一致，否则水合时标题文本对不上
   const current = pathname === "/" ? "/" : pathname.replace(/\.html$/, "").replace(/\/+$/, "");
@@ -383,9 +390,9 @@ function MainLayout({ children }: { children: ReactNode }) {
             <Tag color="success" style={{ marginInlineEnd: 0 }}>
               ● 服务正常
             </Tag>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              自动刷新已开启
-            </Typography.Text>
+            <Tag color={realtime === "open" ? "processing" : "default"} style={{ marginInlineEnd: 0 }}>
+              {realtime === "open" ? "● 实时推送" : "● 定时轮询"}
+            </Tag>
             <Button type="text" size="small" icon={<LogoutOutlined />} onClick={logout}>
               断开
             </Button>
