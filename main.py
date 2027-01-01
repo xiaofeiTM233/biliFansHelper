@@ -17,7 +17,7 @@ from src.auth import require_token, token_matches
 from src.config import ACCOUNT_OVERRIDE_FIELDS, Settings, load_settings, save_settings
 from src.cors import OriginAccessMiddleware, websocket_origin_allowed
 from src.events import bus
-from src.log import get_recent_logs, logger, setup_logging
+from src.log import SERVICE_TAG, get_recent_logs, logger, setup_logging
 from src.paths import BASE_DIR, RESOURCE_DIR
 from src.scheduler import AccountWorker, Scheduler
 
@@ -457,13 +457,34 @@ if PANEL_DIR.exists():
 
 
 if __name__ == "__main__":
-    import uvicorn
+    import sys
 
-    # 面板在实时推送不可用时退回轮询，访问日志会刷屏，只保留启动与错误日志
+    import uvicorn
+    from uvicorn.config import STARTUP_FAILURE
+
+    class FanServer(uvicorn.Server):
+        # 端口绑定成功后才记录，绑定失败时 uvicorn 已报错退出，不会误报启动完成
+        async def startup(self, sockets=None) -> None:
+            await super().startup(sockets=sockets)
+            logger.info(
+                f"{SERVICE_TAG} HTTP 正式启动完成，监听 http://{self.config.host}:{self.config.port}"
+            )
+
     # 默认只监听回环地址，避免接口暴露到局域网；需要对外提供服务时用环境变量覆盖
-    uvicorn.run(
+    # 面板在实时推送不可用时退回轮询，访问日志会刷屏，因此关闭访问日志
+    # uvicorn 日志已由 src/log.py 接管，跳过其自带的日志配置，否则会再挂上控制台处理器
+    config = uvicorn.Config(
         app,
         host=os.environ.get("FANS_MEDAL_HOST", "127.0.0.1"),
         port=5700,
         access_log=False,
+        log_config=None,
     )
+    server = FanServer(config)
+    # uvicorn.run() 无法替换 Server 子类，这里复刻其单进程分支：捕获 Ctrl+C 并在启动失败时以非零码退出
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    if not server.started:
+        sys.exit(STARTUP_FAILURE)
