@@ -460,7 +460,7 @@ function RoomPickerModal({
               ))}
               {autofillRows.length > 0 && (
                 <div style={{ padding: "6px 12px", borderBottom: "1px solid var(--ant-color-split)", background: "var(--ant-color-fill-quaternary)", fontSize: 12, color: "var(--ant-color-text-secondary)" }}>
-                  自动补位（预估）：已选房间排完后，空位按亲密度从高到低补满，以下房间不可调整
+                  自动补位：已选房间排完后，按亲密度从高到低补满空位；以下为预估，不可调整
                 </div>
               )}
               {autofillRows.map(({ account, room, order }, index) => (
