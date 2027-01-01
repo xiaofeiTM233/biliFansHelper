@@ -1020,7 +1020,7 @@ export default function SettingsPage() {
             <Flex vertical gap={0}>
               <Typography.Text strong>{record.name || "未获取昵称"}</Typography.Text>
               <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                uid {record.uid || "-"}
+                {record.uid || "-"}
               </Typography.Text>
             </Flex>
           </Flex>
