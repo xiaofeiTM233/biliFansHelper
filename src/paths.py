@@ -1,4 +1,5 @@
 # src/paths.py
+import os
 import sys
 from pathlib import Path
 
@@ -10,4 +11,9 @@ RESOURCE_DIR = (
     else Path(__file__).resolve().parent.parent
 )
 # settings.json / store.json / logs 等运行时可写文件一律落 exe 旁边
-BASE_DIR = Path(sys.executable).resolve().parent if FROZEN else RESOURCE_DIR
+_ENV_DATA_DIR = os.environ.get("FANS_MEDAL_DATA_DIR", "").strip()
+BASE_DIR = (
+    Path(_ENV_DATA_DIR)
+    if _ENV_DATA_DIR
+    else (Path(sys.executable).resolve().parent if FROZEN else RESOURCE_DIR)
+)

@@ -16,7 +16,9 @@ from src.auth import require_token
 from src.config import ACCOUNT_OVERRIDE_FIELDS, Settings, load_settings, save_settings
 from src.cors import OriginAccessMiddleware
 from src.log import get_recent_logs, logger, setup_logging
+from src.notify import dispatch_notify, format_task_report
 from src.paths import BASE_DIR, RESOURCE_DIR
+from src.qr_login import poll_qr_login, start_qr_login
 from src.scheduler import AccountWorker, Scheduler
 
 setup_logging()
@@ -398,6 +400,111 @@ async def remove_account(uid: int) -> dict:
 async def get_logs(n: int = 200) -> list[dict]:
     return get_recent_logs(n)
 
+
+
+
+@api_router.post("/accounts/qr/start")
+async def qr_login_start() -> dict:
+    try:
+        return await start_qr_login(ensure_http_session())
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"获取扫码二维码失败：{e}") from e
+
+
+@api_router.post("/accounts/qr/poll")
+async def qr_login_poll(payload: dict) -> dict:
+    auth_code = str(payload.get("auth_code") or "").strip()
+    if not auth_code:
+        raise HTTPException(status_code=400, detail="auth_code 必填")
+    try:
+        res = await poll_qr_login(ensure_http_session(), auth_code)
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"查询扫码状态失败：{e}") from e
+    if res.get("status") != "ok":
+        return res
+
+    access_key = res["access_key"]
+    info = await verify_access_key(access_key)
+    accounts = load_accounts()
+    existing = next(
+        (
+            a
+            for a in accounts
+            if (a.get("uid") and int(a.get("uid")) == info["uid"])
+            or a.get("access_key") == access_key
+        ),
+        None,
+    )
+    if existing is not None:
+        existing["access_key"] = access_key
+        existing["name"] = info["name"] or existing.get("name", "")
+        existing["uid"] = info["uid"]
+        save_accounts(accounts)
+        worker = find_worker(existing)
+        if worker:
+            worker.access_key = access_key
+            worker.api = BiliApi(access_key, ensure_http_session())
+            worker.state.name = existing["name"]
+            asyncio.create_task(bootstrap_in_background(worker))
+        return {
+            "status": "ok",
+            "updated": True,
+            "message": f"已更新账号凭证：{existing['name']}",
+            "account": account_public(existing),
+        }
+
+    account = {
+        "uid": info["uid"],
+        "name": info["name"],
+        "access_key": access_key,
+        "enabled": True,
+        "overrides": {},
+    }
+    accounts.append(account)
+    save_accounts(accounts)
+    worker = scheduler.add_account(
+        account["name"],
+        access_key,
+        ensure_http_session(),
+        uid=account["uid"],
+    )
+    asyncio.create_task(bootstrap_in_background(worker))
+    return {
+        "status": "ok",
+        "updated": False,
+        "message": f"已添加账号：{account['name']}",
+        "account": account_public(account),
+    }
+
+
+@api_router.post("/notify/test")
+async def test_notify(payload: dict | None = None) -> dict:
+    channel_id = str((payload or {}).get("channel_id") or "").strip() or None
+    rows = scheduler._collect_account_rows([w for w in scheduler.workers if w.enabled])
+    if not rows:
+        rows = [
+            {
+                "name": "测试账号",
+                "rooms": 10,
+                "live": 2,
+                "danmaku_done": 3,
+                "danmaku_sent": 15,
+                "like_done": 2,
+                "watch_done": 1,
+            }
+        ]
+    title, body = format_task_report("测试推送", rows)
+    results = await dispatch_notify(
+        ensure_http_session(),
+        scheduler.settings.notify,
+        title,
+        body,
+        channel_id=channel_id,
+        force=True,
+    )
+    if not results:
+        raise HTTPException(status_code=400, detail="未找到可测试的推送通道（请先添加并保存通道配置）")
+    return {"results": results}
 
 app.include_router(api_router)
 

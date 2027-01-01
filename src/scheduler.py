@@ -21,6 +21,7 @@ from .api import (
 )
 from .config import _TASK_MODES, Settings
 from .log import logger
+from .notify import dispatch_notify, format_error_report, format_task_report
 from .state_cache import load_state, save_state
 
 MEDAL_MAX_LEVEL = 120
@@ -601,7 +602,7 @@ class AccountWorker:
                 await asyncio.sleep(self.settings.like_cd)
             # 点赞请求失败只报错不重试，同样记为已上报，避免下一轮对同一房间反复点赞
             try:
-                await self.api.like_interact_v3(room.room_id, room.anchor_id, self.uid)
+                await self.api.like_interact_v3(room.room_id, room.anchor_id, self.uid, self.settings.like_count)
             except (TimeoutError, BiliApiError, aiohttp.ClientError) as e:
                 self._mark_failed(room, "like")
                 room.like_reported = True
@@ -1037,6 +1038,36 @@ class Scheduler:
                 tasks.add(task)
         return tasks
 
+    def _collect_account_rows(self, workers: list[AccountWorker]) -> list[dict]:
+        return [
+            {
+                "name": w.state.name or str(w.uid),
+                "rooms": len(w.state.rooms),
+                "live": sum(1 for r in w.state.rooms.values() if r.live_status == 1),
+                "danmaku_done": w.state.stats.danmaku_done,
+                "danmaku_sent": w.state.stats.danmaku_sent,
+                "like_done": w.state.stats.like_done,
+                "watch_done": w.state.stats.watch_done,
+            }
+            for w in workers
+        ]
+
+    async def _notify_task_report(
+        self, trigger: str, workers: list[AccountWorker], errors: list[str] | None = None
+    ) -> None:
+        if not self.settings.notify.enabled or not self.settings.notify.on_task_complete:
+            return
+        if not workers and not errors:
+            return
+        title, body = format_task_report(trigger, self._collect_account_rows(workers), errors=errors)
+        await dispatch_notify(self.http_session, self.settings.notify, title, body)
+
+    async def _notify_error(self, account: str, detail: str) -> None:
+        if not self.settings.notify.enabled or not self.settings.notify.on_error:
+            return
+        title, body = format_error_report(account, detail)
+        await dispatch_notify(self.http_session, self.settings.notify, title, body)
+
     async def run_tasks_now(
         self,
         task: str = "all",
@@ -1067,6 +1098,7 @@ class Scheduler:
                     workers.append(worker)
                 except BiliApiError as e:
                     logger.error(f"{worker.account_tag} 刷新失败，本轮跳过: {e}")
+            run_errors: list[str] = []
             for name in selected:
                 logger.info(f"[调度] 开始执行{TASK_NAMES[name]}：{scope}")
                 for worker in workers:
@@ -1088,9 +1120,9 @@ class Scheduler:
                         else:
                             await worker.run_danmaku(room_ids=rooms, manual=manual)
                     except BiliApiError as e:
-                        logger.error(
-                            f"{worker.account_tag} {TASK_NAMES[name]}执行异常（{e}）"
-                        )
+                        err_msg = f"{worker.account_tag} {TASK_NAMES[name]}执行异常（{e}）"
+                        logger.error(err_msg)
+                        run_errors.append(err_msg)
                 note = "，观看在后台继续执行" if name == "watch" else ""
                 logger.info(f"[调度] 完成执行{TASK_NAMES[name]}：{scope}{note}")
         finally:
@@ -1154,11 +1186,36 @@ class Scheduler:
             tasks = self.triggered_tasks(now)
             # 观看自动模式在开始时刻的命中窗口内触发一次
             watch_order = self._watch_order_due(now)
+            if self._daily_summary_due(now):
+                await self._send_daily_summary(now)
             if tasks or watch_order:
                 # 手动触发的一轮未结束时等待其结束，命中窗口内的本次触发已判定成立，不能因跳过而丢失
                 while self._rounding:
                     await asyncio.sleep(1)
                 await self._run_round(tasks, now=now, watch_order=watch_order)
+
+    def _daily_summary_due(self, now: datetime) -> bool:
+        ns = self.settings.notify
+        if not ns.enabled or not ns.daily_summary_enabled:
+            return False
+        t = (ns.daily_summary_time or "").strip()
+        if not t:
+            return False
+        today = now.date().isoformat()
+        fired = self._fired.setdefault("daily_summary", set())
+        self._fired["daily_summary"] = {k for k in fired if k.startswith(today)}
+        return self._within_window(t, now) and (f"{today} {t}" not in self._fired["daily_summary"])
+
+    async def _send_daily_summary(self, now: datetime) -> None:
+        ns = self.settings.notify
+        today = now.date().isoformat()
+        t = (ns.daily_summary_time or "").strip()
+        self._fired.setdefault("daily_summary", set()).add(f"{today} {t}")
+        enabled_workers = [w for w in self.workers if w.enabled]
+        if not enabled_workers:
+            return
+        title, body = format_task_report(f"每日汇总·{t}", self._collect_account_rows(enabled_workers))
+        await dispatch_notify(self.http_session, ns, title, body)
 
     def _watch_order_due(self, now: datetime) -> bool:
         # 观看自动模式的唯一触发：手动模式或未配置开始时刻时不启用，轮询落在开始时刻的命中窗口内且当日未触发才返回 True
@@ -1200,11 +1257,14 @@ class Scheduler:
                 logger.info("[调度] 开始执行观看任务：全部房间")
             for name in scheduled:
                 logger.info(f"[调度] 开始执行{TASK_NAMES[name]}：全部房间")
+            round_workers: list[AccountWorker] = []
+            round_errors: list[str] = []
             for worker in self.workers:
                 if not worker.enabled:
                     continue
                 try:
                     await worker.refresh()
+                    round_workers.append(worker)
                     if watch_order:
                         worker.queue_watch_order()
                     if "danmaku" in tasks:
@@ -1212,8 +1272,16 @@ class Scheduler:
                     if "like" in tasks:
                         worker.start_like()
                 except BiliApiError as e:
-                    logger.error(f"{worker.account_tag} 本轮执行异常（{e}）")
+                    err_msg = f"{worker.account_tag} 本轮执行异常（{e}）"
+                    logger.error(err_msg)
+                    round_errors.append(err_msg)
+                    await self._notify_error(worker.state.name or str(worker.uid), str(e))
             for name in scheduled:
                 logger.info(f"[调度] 完成执行{TASK_NAMES[name]}：全部房间")
+            if scheduled or watch_order:
+                labels = [TASK_NAMES[n] for n in scheduled]
+                if watch_order:
+                    labels.append("顺序观看")
+                await self._notify_task_report("定时·" + "/".join(labels), round_workers, errors=round_errors)
         finally:
             self._rounding = False

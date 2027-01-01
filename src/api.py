@@ -255,11 +255,11 @@ class BiliApi:
             )
         return json.loads(payload["data"]["mode_info"]["extra"])["content"]
 
-    async def like_interact_v3(self, room_id: int, anchor_id: int, uid: int) -> None:
+    async def like_interact_v3(self, room_id: int, anchor_id: int, uid: int, click_time: int = 30) -> None:
         # App 形态：签名后的业务与公共参数放 POST 表单体，设备标识走 Buvid 头；缺 Buvid 头服务端返 -352 鉴权无效
         url = f"{LIVE_API}/xlive/app-ucenter/v1/like_info_v3/like/likeReportV3"
         form = self._signed(
-            {"click_time": 300, "room_id": room_id, "anchor_id": anchor_id, "uid": uid}
+            {"click_time": click_time, "room_id": room_id, "anchor_id": anchor_id, "uid": uid}
         )
         await self._request("POST", url, data=form)
 

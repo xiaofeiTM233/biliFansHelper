@@ -1,0 +1,14 @@
+.git
+.github
+__pycache__
+*.pyc
+.venv
+dist
+build
+data
+settings.json
+store.json
+logs
+panel/node_modules
+panel/.next
+panel/out

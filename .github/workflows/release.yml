@@ -57,11 +57,45 @@ jobs:
           path: dist/BiliFansHelper.exe
           if-no-files-found: error
 
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 设置 Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 构建并导出 Docker 镜像压缩包
+        run: |
+          TAG="${GITHUB_REF_NAME:-latest}"
+          mkdir -p dist
+          docker build --platform linux/amd64 -t "bilifanshelper:${TAG}" -t "bilifanshelper:latest" .
+          docker save "bilifanshelper:${TAG}" "bilifanshelper:latest" | gzip > dist/BiliFansHelper-docker-amd64.tar.gz
+
+      - name: 上传 Docker 镜像产物
+        uses: actions/upload-artifact@v7
+        with:
+          name: BiliFansHelper-docker-amd64
+          path: dist/BiliFansHelper-docker-amd64.tar.gz
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, docker]
+    runs-on: ubuntu-latest
+    steps:
+      - name: 下载构建产物
+        uses: actions/download-artifact@v7
+        with:
+          path: release-assets
+          merge-multiple: true
+
       - name: 创建 GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
-          files: dist/BiliFansHelper.exe
+          files: |
+            release-assets/BiliFansHelper.exe
+            release-assets/BiliFansHelper-docker-amd64.tar.gz
           fail_on_unmatched_files: true
           generate_release_notes: true
           # boolean 型 input 为 false 时会被 || 当作空值回落，故按事件类型区分默认值

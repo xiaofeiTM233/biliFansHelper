@@ -1,0 +1,14 @@
+services:
+  bilifanshelper:
+    build: .
+    image: bilifanshelper:latest
+    container_name: bilifanshelper
+    restart: unless-stopped
+    ports:
+      - "5700:5700"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - TZ=Asia/Shanghai
+      - FANS_MEDAL_HOST=0.0.0.0
+      - FANS_MEDAL_DATA_DIR=/app/data

@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .notify import NotifySettings
 from .paths import BASE_DIR
 
 SETTINGS_PATH = BASE_DIR / "settings.json"
@@ -32,8 +33,10 @@ class Settings(BaseModel):
     like_times: list[str] = Field(default_factory=list)
     # 点赞间隔秒，每轮 300 次点赞的总量固定不进配置；是否执行只由触发方式决定
     like_cd: int = Field(default=2, ge=0)
-    # 每个房间每天点赞上报的轮数，每轮上报一次 click_time=300
+    # 每个房间每天点赞上报的轮数，每轮上报次数由 like_count 控制
     like_rounds: int = Field(default=1, ge=1, le=20)
+    # 每轮每个房间上报的点赞次数（默认 30 次）
+    like_count: int = Field(default=30, ge=1, le=1000)
     # 弹幕间隔秒与单轮条数；每房间每日上限固定 10 条，不进配置，是否发送只由触发方式决定
     danmaku_cd: int = Field(default=10, ge=0)
     danmaku_count: int = Field(default=5, ge=1)
@@ -63,6 +66,8 @@ class Settings(BaseModel):
     allow_origins: list[str] = Field(
         default_factory=lambda: ["https://bilifans.02000721.xyz"]
     )
+    # 消息推送配置（支持 Qmsg v3、Server酱、PushPlus、Bark、Telegram、企微、钉钉、自定义 Webhook）
+    notify: NotifySettings = Field(default_factory=NotifySettings)
 
     @field_validator("access_token")
     @classmethod
@@ -146,6 +151,7 @@ class Settings(BaseModel):
 ACCOUNT_OVERRIDE_FIELDS = (
     "like_cd",
     "like_rounds",
+    "like_count",
     "danmaku_cd",
     "danmaku_count",
     "min_intimacy_threshold",

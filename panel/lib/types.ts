@@ -62,6 +62,33 @@ export type TaskMode = "manual" | "auto" | "scheduled";
 // 观看没有定时模式，自动为到达开始时间按顺序观看一轮
 export type WatchMode = "manual" | "auto";
 
+export type NotifyChannelType =
+  | "qmsgv3"
+  | "serverchan"
+  | "pushplus"
+  | "bark"
+  | "telegram"
+  | "wecom"
+  | "dingtalk"
+  | "webhook";
+
+export type NotifyChannel = {
+  id: string;
+  type: NotifyChannelType;
+  name: string;
+  enabled: boolean;
+  config: Record<string, unknown>;
+};
+
+export type NotifySettings = {
+  enabled: boolean;
+  on_task_complete: boolean;
+  on_error: boolean;
+  daily_summary_enabled?: boolean;
+  daily_summary_time?: string;
+  channels: NotifyChannel[];
+};
+
 export type Settings = {
   danmaku_mode: TaskMode;
   like_mode: TaskMode;
@@ -70,6 +97,7 @@ export type Settings = {
   like_times: string[];
   like_cd: number;
   like_rounds: number;
+  like_count: number;
   danmaku_cd: number;
   danmaku_count: number;
   danmaku_pool: string[];
@@ -88,6 +116,7 @@ export type Settings = {
   access_token: string;
   // 允许跨域访问接口的前端来源，面板与服务端分离部署时需要
   allow_origins: string[];
+  notify?: NotifySettings;
 };
 
 export type LogItem = { time: string; level: string; message: string };
