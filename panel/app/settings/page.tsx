@@ -238,23 +238,14 @@ function SettingRow({
   tip?: string;
   children: React.ReactNode;
 }) {
-  const labelNode = <div style={{ fontSize: 14, lineHeight: "22px" }}>{label}</div>;
   const descNode = desc ? (
     <div style={{ fontSize: 12, lineHeight: "16px", color: "var(--ant-color-text-tertiary)" }}>{desc}</div>
   ) : null;
   return (
     <Flex align="center" justify="space-between" gap={12} className="setting-row" style={{ padding: "7px 0" }}>
       <div style={{ flex: "0 0 auto", minWidth: 110 }}>
-        {descNode ? (
-          <>
-            {labelNode}
-            {tip ? <Tooltip title={tip}>{descNode}</Tooltip> : descNode}
-          </>
-        ) : tip ? (
-          <Tooltip title={tip}>{labelNode}</Tooltip>
-        ) : (
-          labelNode
-        )}
+        <div style={{ fontSize: 14, lineHeight: "22px" }}>{label}</div>
+        {tip ? <Tooltip title={tip}>{descNode}</Tooltip> : descNode}
       </div>
       <Flex align="center" justify="flex-end" gap={8} wrap style={{ flex: 1, minWidth: 0 }}>
         {children}
@@ -272,13 +263,24 @@ function TaskTriggerRows({ task, onChange }: { task: TaskKey; onChange: () => vo
     form.setFieldValue(`${task}_times`, [...new Set(next)].sort());
     onChange();
   };
-  // 当前模式的说明固定显示在左侧，同时作为悬停提示
-  const modeDesc = mode === "auto" ? (AUTO_DESC[task] ?? MODE_DESC.auto) : MODE_DESC[mode];
+  // 各模式的说明：自动模式按任务类型取专属说明，其余取通用说明
+  const descOf = (value: TaskMode) => (value === "auto" ? (AUTO_DESC[task] ?? MODE_DESC.auto) : MODE_DESC[value]);
+  // 当前模式的说明固定显示在左侧
+  const modeDesc = descOf(mode);
+  // 三个选项各自悬停提示所属模式的说明
+  const modeOptions = (task === "watch" ? WATCH_MODE_OPTIONS : TASK_MODE_OPTIONS).map((option) => ({
+    ...option,
+    label: (
+      <Tooltip title={descOf(option.value)}>
+        <span style={{ display: "block" }}>{option.label}</span>
+      </Tooltip>
+    ),
+  }));
   return (
     <>
-      <SettingRow label="执行模式" desc={modeDesc} tip={modeDesc}>
+      <SettingRow label="执行模式" desc={modeDesc}>
         <Form.Item name={`${task}_mode`} noStyle>
-          <Segmented size="small" options={task === "watch" ? WATCH_MODE_OPTIONS : TASK_MODE_OPTIONS} />
+          <Segmented size="small" options={modeOptions} />
         </Form.Item>
       </SettingRow>
       {mode === "scheduled" ? (
