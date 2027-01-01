@@ -487,7 +487,7 @@ function AccessControlModal({
           <Typography.Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 8 }}>
             设置后所有接口都需携带该令牌，面板连接时填写一致的内容；修改后本面板自动同步，其他设备需重新填写。留空不启用鉴权
           </Typography.Paragraph>
-          <Input.Password value={tokenDraft} onChange={(e) => setTokenDraft(e.target.value)} placeholder="留空不启用" autoComplete="new-password" />
+          <Input.Password value={tokenDraft} onChange={(e) => setTokenDraft(e.target.value)} placeholder="留空不启用" autoComplete="new-password" style={{ width: FIELD_WIDTH }} />
         </div>
         <div>
           <Typography.Text strong>允许来源</Typography.Text>
@@ -560,11 +560,15 @@ function DanmakuContentModal({
   );
 }
 
+// 单位后缀与数值输入组合成定宽控件，宽度必须落在组合容器上，否则后缀会额外撑宽导致与其它输入不齐
 function NumField({ name, min, unit }: { name: keyof Settings; min: number; unit?: string }) {
   return (
-    <Form.Item name={name} noStyle rules={[{ required: true, message: "请填写数值" }]}>
-      <InputNumber min={min} addonAfter={unit} style={{ width: FIELD_WIDTH }} />
-    </Form.Item>
+    <Space.Compact style={{ width: FIELD_WIDTH }}>
+      <Form.Item name={name} noStyle rules={[{ required: true, message: "请填写数值" }]}>
+        <InputNumber min={min} style={{ flex: 1, minWidth: 0 }} />
+      </Form.Item>
+      {unit ? <Space.Addon>{unit}</Space.Addon> : null}
+    </Space.Compact>
   );
 }
 
@@ -607,14 +611,16 @@ function OverrideNumberItem({ name, label, min, unit, help }: OverrideField) {
   return (
     <OverrideItem label={label} own={!!own} setOwn={(v) => formInstance.setFieldValue(`${String(name)}_own`, v)}>
       <Tooltip title={own ? help : undefined}>
-        <InputNumber
-          value={value}
-          min={min}
-          addonAfter={unit}
-          style={{ width: FIELD_WIDTH }}
-          disabled={!own}
-          onChange={(v) => formInstance.setFieldValue(name, typeof v === "number" ? v : min)}
-        />
+        <Space.Compact style={{ width: FIELD_WIDTH }}>
+          <InputNumber
+            value={value}
+            min={min}
+            style={{ flex: 1, minWidth: 0 }}
+            disabled={!own}
+            onChange={(v) => formInstance.setFieldValue(name, typeof v === "number" ? v : min)}
+          />
+          {unit ? <Space.Addon>{unit}</Space.Addon> : null}
+        </Space.Compact>
       </Tooltip>
     </OverrideItem>
   );
@@ -628,7 +634,7 @@ function OverrideListItem({ name, label }: { name: ListField; label: string }) {
     <OverrideItem label={label} own={!!own} setOwn={(v) => formInstance.setFieldValue(`${name}_own`, v)}>
       <Input
         value={text}
-        style={{ width: 260 }}
+        style={{ width: FIELD_WIDTH }}
         disabled={!own}
         placeholder="空 = 不启用"
         onChange={(e) => formInstance.setFieldValue(`${name}_text`, e.target.value)}
@@ -649,7 +655,7 @@ function EditableCell({ editing, name, onPressEnter, children, ...restProps }: E
     <td {...restProps}>
       {editing && name ? (
         <Form.Item name={name} rules={[{ required: true, whitespace: true, message: "请输入 access_key" }]} style={{ margin: 0 }}>
-          <Input.Password placeholder="请输入 access_key" autoComplete="off" onPressEnter={onPressEnter} />
+          <Input.Password placeholder="请输入 access_key" autoComplete="off" onPressEnter={onPressEnter} style={{ width: FIELD_WIDTH }} />
         </Form.Item>
       ) : (
         children
@@ -1021,6 +1027,7 @@ export default function SettingsPage() {
     {
       title: "access_key",
       dataIndex: "access_key",
+      width: 160,
       onCell: (record: AccountRow): EditableCellProps =>
         isDraft(record) ? { editing: true, name: draftField(record.draftId), onPressEnter: () => saveDraft(record.draftId) } : {},
       render: (value: string) => <Typography.Text code>{maskKey(value)}</Typography.Text>,
@@ -1198,9 +1205,7 @@ export default function SettingsPage() {
             <NumField name="like_rounds" min={1} unit="轮" />
           </SettingRow>
           <SettingRow label="点赞间隔" desc="同一房间两轮之间">
-            <Form.Item name="like_cd" noStyle rules={[{ required: true, message: "请填写数值" }]}>
-              <InputNumber min={0} addonAfter="秒" style={{ width: FIELD_WIDTH }} />
-            </Form.Item>
+            <NumField name="like_cd" min={0} unit="秒" />
           </SettingRow>
         </Card>
 
