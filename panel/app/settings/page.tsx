@@ -3,7 +3,7 @@
 
 import { api } from "@/lib/api";
 import { applyLocalToken } from "@/lib/connection";
-import type { Account, AccountMedals, Settings, TaskMode } from "@/lib/types";
+import type { Account, AccountMedals, Room, Settings, TaskMode } from "@/lib/types";
 import { CARD_STYLES, CardTitle } from "../card";
 import {
   App,
@@ -71,6 +71,55 @@ function watchOrderCapacity(start: string | undefined): number | null {
   if (!start || !/^([01]\d|2[0-3]):[0-5]\d$/.test(start)) return null;
   const minutes = Number(start.slice(0, 2)) * 60 + Number(start.slice(3));
   return Math.max(Math.floor((1440 - minutes) / WATCH_ORDER_MINUTES), 0);
+}
+
+// 牌子满级后不再接任务，与后端 MEDAL_MAX_LEVEL 一致
+const MEDAL_MAX_LEVEL = 120;
+
+// 自动补位预估用的过滤条件，阈值与名单允许按账号覆盖，储满是否观看只走全局
+type AutofillPolicy = {
+  limit: number;
+  threshold: number;
+  whitelist: number[];
+  blacklist: number[];
+  storageFullWatch: boolean;
+};
+
+// 与后端排定观看顺序同一规则：已选房间排在前面，空余位置由今日未看完的待做房间按亲密度从高到低补上
+function watchAutofillPreview(
+  picked: number[],
+  medals: AccountMedals[],
+  accounts: Account[],
+  policy: AutofillPolicy,
+): { account: string; rooms: Room[] }[] {
+  const groups: { account: string; rooms: Room[] }[] = [];
+  for (const item of medals) {
+    const overrides = accounts.find((account) => account.name === item.account)?.overrides ?? {};
+    const threshold = overrides.min_intimacy_threshold ?? policy.threshold;
+    const whitelist = overrides.whitelist ?? policy.whitelist;
+    const blacklist = overrides.blacklist ?? policy.blacklist;
+    // 已选房间里今日已看完的不再排，与后端排定时跳过的规则一致
+    const chosen = item.rooms.filter((room) => picked.includes(room.room_id) && !room.watch_done);
+    const slots = policy.limit - chosen.length;
+    if (slots <= 0) continue;
+    const chosenIds = new Set(chosen.map((room) => room.room_id));
+    const extras = item.rooms
+      .filter(
+        (room) =>
+          !chosenIds.has(room.room_id) &&
+          room.medal_level < MEDAL_MAX_LEVEL &&
+          room.is_lighted &&
+          !(threshold > 0 && room.today_feed >= threshold) &&
+          !(whitelist.length > 0 && !whitelist.includes(room.anchor_id)) &&
+          !blacklist.includes(room.anchor_id) &&
+          !room.watch_done &&
+          (!room.reach_free_limit || policy.storageFullWatch),
+      )
+      .sort((a, b) => b.intimacy - a.intimacy)
+      .slice(0, slots);
+    if (extras.length) groups.push({ account: item.account, rooms: extras });
+  }
+  return groups;
 }
 
 // 添加账号的草稿行只存在于前端，保存成功后由服务端返回的账号替代
@@ -322,6 +371,9 @@ function RoomPickerModal({
   value,
   limit,
   watchStart,
+  medals,
+  accounts,
+  policy,
   onCancel,
   onOk,
 }: {
@@ -332,6 +384,11 @@ function RoomPickerModal({
   // 最多可选数量，观看顺序按开始时刻到 24:00 的可排数限制，null 为不限制
   limit: number | null;
   watchStart: string;
+  // 各账号已缓存的房间与账号级覆盖，用于估算观看房间的自动补位
+  medals: AccountMedals[];
+  accounts: Account[];
+  // 自动补位的过滤条件与可排总数，观看顺序未启用或关闭补位时为 null 不估算
+  policy: AutofillPolicy | null;
   onCancel: () => void;
   onOk: (ids: number[]) => void;
 }) {
@@ -344,6 +401,14 @@ function RoomPickerModal({
   }, [open, value]);
   const label = new Map(rooms.map((room) => [keyOf(room), room]));
   const full = limit !== null && picked.length >= limit;
+  // 补位随弹窗内已选房间实时变化，已选越多空位越少；每个账号各自排队，序号接在已选房间之后
+  const autofill = useMemo(
+    () => (field === "watch_order_rooms" && policy ? watchAutofillPreview(picked, medals, accounts, policy) : []),
+    [field, policy, picked, medals, accounts],
+  );
+  const autofillRows = autofill.flatMap((group) =>
+    group.rooms.map((room, index) => ({ account: group.account, room, order: picked.length + index + 1 })),
+  );
   const move = (index: number, delta: number) =>
     setPicked((prev) => {
       const next = [...prev];
@@ -381,23 +446,44 @@ function RoomPickerModal({
           style={{ width: "100%" }}
         />
         <div style={{ maxHeight: 280, overflowY: "auto", border: "1px solid var(--ant-color-split)", borderRadius: 8 }}>
-          {picked.length === 0 ? (
+          {picked.length === 0 && autofillRows.length === 0 ? (
             <div style={{ padding: 24, textAlign: "center", color: "var(--ant-color-text-tertiary)" }}>{meta.empty}</div>
           ) : (
-            picked.map((key, index) => (
-              <Flex key={key} align="center" gap={4} style={{ padding: "8px 12px", borderBottom: index === picked.length - 1 ? "none" : "1px solid var(--ant-color-split)" }}>
-                <Typography.Text type="secondary" style={{ width: 24 }}>{index + 1}</Typography.Text>
-                <Typography.Text style={{ flex: 1 }}>
-                  {label.get(key)?.nick || "未知"}
-                  <Typography.Text type="secondary" style={{ marginLeft: 8 }}>
-                    {mode === "room" ? `房间 ${key}` : `UID ${key}`}
+            <>
+              {picked.map((key, index) => (
+                <Flex key={key} align="center" gap={4} style={{ padding: "8px 12px", borderBottom: index === picked.length - 1 && autofillRows.length === 0 ? "none" : "1px solid var(--ant-color-split)" }}>
+                  <Typography.Text type="secondary" style={{ width: 24 }}>{index + 1}</Typography.Text>
+                  <Typography.Text style={{ flex: 1 }}>
+                    {label.get(key)?.nick || "未知"}
+                    <Typography.Text type="secondary" style={{ marginLeft: 8 }}>
+                      {mode === "room" ? `房间 ${key}` : `UID ${key}`}
+                    </Typography.Text>
                   </Typography.Text>
-                </Typography.Text>
-                <Button size="small" type="text" icon={<ArrowUpOutlined />} disabled={index === 0} onClick={() => move(index, -1)} />
-                <Button size="small" type="text" icon={<ArrowDownOutlined />} disabled={index === picked.length - 1} onClick={() => move(index, 1)} />
-                <Button size="small" type="text" danger icon={<CloseOutlined />} onClick={() => setPicked((prev) => prev.filter((k) => k !== key))} />
-              </Flex>
-            ))
+                  <Button size="small" type="text" icon={<ArrowUpOutlined />} disabled={index === 0} onClick={() => move(index, -1)} />
+                  <Button size="small" type="text" icon={<ArrowDownOutlined />} disabled={index === picked.length - 1} onClick={() => move(index, 1)} />
+                  <Button size="small" type="text" danger icon={<CloseOutlined />} onClick={() => setPicked((prev) => prev.filter((k) => k !== key))} />
+                </Flex>
+              ))}
+              {autofillRows.length > 0 && (
+                <div style={{ padding: "6px 12px", borderBottom: "1px solid var(--ant-color-split)", background: "var(--ant-color-fill-quaternary)", fontSize: 12, color: "var(--ant-color-text-secondary)" }}>
+                  自动补位（预估）：已选房间排完后，空位按亲密度从高到低补满，以下房间不可调整
+                </div>
+              )}
+              {autofillRows.map(({ account, room, order }, index) => (
+                <div key={room.room_id}>
+                  {autofill.length > 1 && (index === 0 || autofillRows[index - 1].account !== account) && (
+                    <div style={{ padding: "6px 12px 0", fontSize: 12, color: "var(--ant-color-text-secondary)" }}>账号 {account}</div>
+                  )}
+                  <Flex align="center" gap={4} style={{ padding: "8px 12px", borderBottom: index === autofillRows.length - 1 ? "none" : "1px solid var(--ant-color-split)" }}>
+                    <Typography.Text type="secondary" style={{ width: 24 }}>{order}</Typography.Text>
+                    <Typography.Text type="secondary" style={{ flex: 1 }}>
+                      {room.nick || "未知"}
+                      <Typography.Text type="secondary" style={{ marginLeft: 8 }}>房间 {room.room_id}</Typography.Text>
+                    </Typography.Text>
+                  </Flex>
+                </div>
+              ))}
+            </>
           )}
         </div>
         <Typography.Text type="secondary" style={{ fontSize: 12 }}>{hint}</Typography.Text>
@@ -689,6 +775,8 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [rooms, setRooms] = useState<PickedRoom[]>([]);
+  // 各账号的房间按账号保留，供观看房间的自动补位按账号估算
+  const [medals, setMedals] = useState<AccountMedals[]>([]);
   const [picker, setPicker] = useState<PickerField | null>(null);
   const [poolOpen, setPoolOpen] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
@@ -697,6 +785,24 @@ export default function SettingsPage() {
   // 可排总数按开始时刻到 24:00 估算；未填开始时间或关闭补位时不限制
   const watchOrderLimit =
     watchOrderAutofill !== false ? watchOrderCapacity(watchOrderStart) : null;
+  const minIntimacyThreshold = Form.useWatch("min_intimacy_threshold", form) as number | undefined;
+  const whitelist = Form.useWatch("whitelist", form) as number[] | undefined;
+  const blacklist = Form.useWatch("blacklist", form) as number[] | undefined;
+  const storageFullWatch = Form.useWatch("storage_full_watch", form) as boolean | undefined;
+  // 自动补位只在这些条件下估算，关闭补位或未设开始时间时为 null
+  const autofillPolicy = useMemo<AutofillPolicy | null>(
+    () =>
+      watchOrderLimit === null
+        ? null
+        : {
+            limit: watchOrderLimit,
+            threshold: minIntimacyThreshold ?? 0,
+            whitelist: whitelist ?? [],
+            blacklist: blacklist ?? [],
+            storageFullWatch: storageFullWatch ?? false,
+          },
+    [watchOrderLimit, minIntimacyThreshold, whitelist, blacklist, storageFullWatch],
+  );
 
   const load = useCallback(async () => {
     const [data, accountList, medals] = await Promise.all([
@@ -705,6 +811,7 @@ export default function SettingsPage() {
       api<AccountMedals[]>("/api/medals").catch(() => []),
     ]);
     // 选择器用到的房间来自各账号已缓存的粉丝牌，按房间号去重
+    setMedals(medals);
     const seen = new Set<number>();
     setRooms(
       medals
@@ -1385,6 +1492,9 @@ export default function SettingsPage() {
         rooms={rooms}
         limit={picker === "watch_order_rooms" ? watchOrderLimit : null}
         watchStart={(form.getFieldValue("watch_order_start") as string | undefined) ?? ""}
+        medals={medals}
+        accounts={accounts}
+        policy={autofillPolicy}
         value={picker ? ((form.getFieldValue(picker) as number[] | undefined) ?? []) : []}
         onCancel={() => setPicker(null)}
         onOk={applyPicker}
