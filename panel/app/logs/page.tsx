@@ -58,13 +58,13 @@ export default function LogsPage() {
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             placeholder="搜索日志…"
-            style={{ width: 180 }}
+            style={{ width: 150, maxWidth: "100%" }}
           />
           <Select
             size="small"
             value={level}
             onChange={setLevel}
-            style={{ width: 120 }}
+            style={{ width: 105 }}
             options={[
               { value: "all", label: "全部级别" },
               { value: "INFO", label: "INFO" },

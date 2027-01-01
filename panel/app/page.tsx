@@ -71,7 +71,7 @@ function Segment({ parts }: { parts: { percent: number; color: string; rest?: bo
 
 function Legend({ items }: { items: { label: string; color: string; rest?: boolean }[] }) {
   return (
-    <div style={{ fontSize: 13, lineHeight: "20px", color: "var(--ant-color-text-tertiary)", whiteSpace: "nowrap", overflow: "hidden" }}>
+    <div style={{ fontSize: 13, lineHeight: "20px", color: "var(--ant-color-text-tertiary)", display: "flex", flexWrap: "wrap", rowGap: 2 }}>
       {items.map((item) => (
         <span key={item.label} className="dash-legend">
           <i className={item.rest ? "is-rest" : undefined} style={item.rest ? undefined : { background: item.color }} />
@@ -153,7 +153,7 @@ function TaskRow({
         {done}/{total}
       </span>
       <Progress percent={percent} showInfo={false} size={["100%", 6]} strokeColor={color} style={{ margin: 0 }} />
-      <span style={{ fontSize: 14, color: "var(--ant-color-text-tertiary)", whiteSpace: "nowrap", textAlign: "right" }}>{meta}</span>
+      <span className="dash-task-meta" style={{ fontSize: 14, color: "var(--ant-color-text-tertiary)", textAlign: "right" }}>{meta}</span>
     </div>
   );
 }
@@ -657,7 +657,7 @@ export default function DashboardPage() {
                   <span className="mono" style={{ width: 68, flexShrink: 0, fontSize: 13, color: "var(--ant-color-text-tertiary)" }}>
                     {log.time.slice(11)}
                   </span>
-                  <span style={{ minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{log.message}</span>
+                  <span style={{ minWidth: 0, flex: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{log.message}</span>
                 </div>
               ))}
             </div>

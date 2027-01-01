@@ -180,7 +180,7 @@ function TaskCell({ room, type, settings }: { room: Room; type: string; settings
         failed ? "今日执行失败，可重新执行" : taskHint(room, type, settings)
       }`}
     >
-      <Flex align="center" gap={8}>
+      <Flex align="center" gap={6} style={{ whiteSpace: "nowrap" }}>
         <Progress
           type="circle"
           size={20}
@@ -619,16 +619,16 @@ export default function TasksPage() {
   }, [scopedRows, statusFilter, liveFilter, keyword, settings]);
 
   const accountColumns: ColumnsType<TaskRow> = [
-    { title: "账号", dataIndex: "account", width: 110 },
+    { title: "账号", dataIndex: "account", width: 124, ellipsis: true },
   ];
 
   const columns: ColumnsType<TaskRow> = [
     ...(activeAccount === ALL_ACCOUNTS ? accountColumns : []),
-    { title: "主播", key: "anchor", width: 220, render: (_, row) => <AnchorCell room={row} /> },
-    { title: "等级", key: "level", width: 88, render: (_, row) => <LevelCell room={row} /> },
-    { title: "牌子状态", key: "medal", width: 112, render: (_, row) => <MedalCell room={row} /> },
-    { title: "状态", key: "status", width: 130, render: (_, row) => <StatusCell room={row} settings={settings} /> },
-    { title: "今日亲密度", key: "feed", width: 144, render: (_, row) => <FeedCell room={row} /> },
+    { title: "主播", key: "anchor", width: 156, render: (_, row) => <AnchorCell room={row} /> },
+    { title: "等级", key: "level", width: 72, render: (_, row) => <LevelCell room={row} /> },
+    { title: "牌子状态", key: "medal", width: 84, render: (_, row) => <MedalCell room={row} /> },
+    { title: "状态", key: "status", width: 90, render: (_, row) => <StatusCell room={row} settings={settings} /> },
+    { title: "今日亲密度", key: "feed", width: 104, render: (_, row) => <FeedCell room={row} /> },
     ...TASK_TYPES.map((type) => ({
       title: (
         <Flex align="center" gap={6} style={{ color: token.colorTextSecondary }}>
@@ -637,13 +637,13 @@ export default function TasksPage() {
         </Flex>
       ),
       key: type,
-      width: 96,
+      width: 102,
       render: (_: unknown, row: TaskRow) => <TaskCell room={row} type={type} settings={settings} />,
     })),
     {
       title: "操作",
       key: "action",
-      width: 170,
+      width: 142,
       render: (_, row) => (
         <ActionCell
           row={row}
@@ -742,7 +742,8 @@ export default function TasksPage() {
             setSelectedKeys([]);
           }}
           items={tabs}
-          tabBarExtraContent={
+        />
+        <div className="tasks-filter-bar" style={{ marginBottom: 12 }}>
             <Flex align="center" gap={8} wrap="wrap">
               <Segmented
                 value={statusFilter}
@@ -794,8 +795,7 @@ export default function TasksPage() {
                 />
               </Tooltip>
             </Flex>
-          }
-        />
+        </div>
 
         <Table<TaskRow>
           rowKey="key"

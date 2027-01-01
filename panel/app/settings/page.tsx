@@ -5,6 +5,8 @@ import { api } from "@/lib/api";
 import { applyLocalToken } from "@/lib/connection";
 import type { Account, AccountMedals, Settings, TaskMode } from "@/lib/types";
 import { CARD_STYLES, CardTitle } from "../card";
+import { NotifyCard } from "./notify-card";
+import { QrLoginModal } from "./qr-modal";
 import {
   App,
   Button,
@@ -37,6 +39,7 @@ import {
   MessageOutlined,
   PlayCircleOutlined,
   PlusOutlined,
+  QrcodeOutlined,
   TeamOutlined,
 } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
@@ -99,6 +102,7 @@ const WATCH_AUTO_DESC = "到达开始时间按顺序观看一轮";
 const OVERRIDE_NUMBERS: OverrideField[] = [
   { name: "like_cd", label: "点赞间隔", min: 0, unit: "秒", help: "同一房间两轮点赞之间的间隔" },
   { name: "like_rounds", label: "点赞轮数", min: 1, unit: "轮", help: "每个房间每天上报的轮数" },
+  { name: "like_count", label: "单轮点赞次数", min: 1, unit: "次", help: "每轮每个房间上报的点赞次数" },
   { name: "danmaku_cd", label: "弹幕发送间隔", min: 0, unit: "秒" },
   { name: "danmaku_count", label: "单轮弹幕条数", min: 1, unit: "条", help: "每轮每个房间发送的条数" },
   { name: "min_intimacy_threshold", label: "今日亲密度阈值", min: 0, unit: "点", help: "0 表示不限制" },
@@ -206,6 +210,7 @@ function changedKeys(draft: FormValues, saved: Settings): string[] {
     const a = current[key];
     const b = saved[key];
     if (Array.isArray(a) && Array.isArray(b)) return !sameList(a, b, key);
+    if (typeof a === "object" || typeof b === "object") return JSON.stringify(a) !== JSON.stringify(b);
     return a !== b;
   });
 }
@@ -232,8 +237,8 @@ function SettingRow({
     <div style={{ fontSize: 12, lineHeight: "16px", color: "var(--ant-color-text-tertiary)" }}>{desc}</div>
   ) : null;
   return (
-    <Flex align="center" justify="space-between" gap={12} className="setting-row" style={{ padding: "7px 0" }}>
-      <div style={{ flex: "0 0 auto", minWidth: 110 }}>
+    <Flex align="center" justify="space-between" gap={8} wrap="wrap" className="setting-row" style={{ padding: "7px 0" }}>
+      <div style={{ flex: "0 0 auto", minWidth: 96 }}>
         <div style={{ fontSize: 14, lineHeight: "22px" }}>{label}</div>
         {tip ? <Tooltip title={tip}>{descNode}</Tooltip> : descNode}
       </div>
@@ -664,6 +669,7 @@ export default function SettingsPage() {
   const [picker, setPicker] = useState<PickerField | null>(null);
   const [poolOpen, setPoolOpen] = useState(false);
   const [accessOpen, setAccessOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
   const watchOrderStart = Form.useWatch("watch_order_start", form) as string | undefined;
   const watchOrderAutofill = Form.useWatch("watch_order_autofill", form) as boolean | undefined;
   // 可排总数按开始时刻到 24:00 估算；未填开始时间或关闭补位时不限制
@@ -1029,7 +1035,7 @@ export default function SettingsPage() {
     {
       title: "启用",
       key: "enabled",
-      width: 80,
+      width: 58,
       align: "center",
       render: (_: unknown, record: AccountRow) =>
         isDraft(record) ? (
@@ -1046,7 +1052,7 @@ export default function SettingsPage() {
     {
       title: "操作",
       key: "actions",
-      width: 230,
+      width: 148,
       render: (_: unknown, record: AccountRow) =>
         isDraft(record) ? (
           <Space size={0}>
@@ -1082,17 +1088,17 @@ export default function SettingsPage() {
           </Space>
         ) : (
           <Space size={0}>
-            <Button size="small" type="link" loading={isBusy(rowKey(record), "test")} onClick={() => testAccount(record)}>
+            <Button size="small" type="link" style={{ paddingInline: 4 }} loading={isBusy(rowKey(record), "test")} onClick={() => testAccount(record)}>
               测试
             </Button>
-            <Button size="small" type="link" loading={isBusy(rowKey(record), "run")} disabled={!record.enabled} onClick={() => runTasks(record)}>
+            <Button size="small" type="link" style={{ paddingInline: 4 }} loading={isBusy(rowKey(record), "run")} disabled={!record.enabled} onClick={() => runTasks(record)}>
               执行
             </Button>
-            <Button size="small" type="link" onClick={() => openOverrides(record)}>
+            <Button size="small" type="link" style={{ paddingInline: 4 }} onClick={() => openOverrides(record)}>
               配置
             </Button>
             <Popconfirm title="删除账号" description={`确认删除 ${record.name || record.uid}？`} onConfirm={() => removeAccount(record)}>
-              <Button size="small" type="link" danger loading={isBusy(rowKey(record), "remove")}>
+              <Button size="small" type="link" danger style={{ paddingInline: 4 }} loading={isBusy(rowKey(record), "remove")}>
                 删除
               </Button>
             </Popconfirm>
@@ -1174,8 +1180,11 @@ export default function SettingsPage() {
 
         <Card title={<CardTitle icon={<LikeOutlined />}>点赞任务</CardTitle>} extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>仅开播房间</Typography.Text>} styles={CARD_STYLES}>
           <TaskTriggerRows task="like" onChange={autosave} />
-          <SettingRow label="点赞轮数" desc="每轮 300 次点赞" tip="每个房间每天上报的轮数，每轮固定 300 次点赞">
+          <SettingRow label="点赞轮数" desc="每房间每天上报轮数" tip="每个房间每天上报点赞的轮数">
             <NumField name="like_rounds" min={1} unit="轮" />
+          </SettingRow>
+          <SettingRow label="单轮次数" desc="每轮每房间点赞" tip="每轮每个房间上报的点赞次数">
+            <NumField name="like_count" min={1} unit="次" />
           </SettingRow>
           <SettingRow label="点赞间隔" desc="同一房间两轮之间">
             <Form.Item name="like_cd" noStyle rules={[{ required: true, message: "请填写数值" }]}>
@@ -1211,7 +1220,7 @@ export default function SettingsPage() {
             <SettingRow label="亲密度阈值" desc="达标跳过，0 不限" tip="今日亲密度达到该值的牌子跳过任务，0 为不限制">
               <Form.Item noStyle shouldUpdate={(prev: FormValues, cur: FormValues) => prev.min_intimacy_threshold !== cur.min_intimacy_threshold}>
                 {({ getFieldValue }) => (
-                  <Flex align="center" gap={12}>
+                  <Flex align="center" gap={8} wrap="wrap" justify="flex-end" style={{ maxWidth: "100%" }}>
                     <Slider
                       min={0}
                       max={30}
@@ -1220,7 +1229,7 @@ export default function SettingsPage() {
                         form.setFieldValue("min_intimacy_threshold", value ?? 0);
                         syncDraft();
                       }}
-                      style={{ width: 100, margin: "0" }}
+                      style={{ width: 88, margin: "0 4px" }}
                     />
                     <NumField name="min_intimacy_threshold" min={0} unit="点" />
                   </Flex>
@@ -1285,7 +1294,7 @@ export default function SettingsPage() {
           </Card>
           <Card
             title={<CardTitle icon={<TeamOutlined />}>账号管理</CardTitle>}
-            extra={<Button size="small" icon={<PlusOutlined />} disabled={submitting} onClick={addDraft}>添加账号</Button>}
+            extra={<Space size={8}><Button size="small" type="primary" icon={<QrcodeOutlined />} disabled={submitting} onClick={() => setQrOpen(true)}>扫码添加</Button><Button size="small" icon={<PlusOutlined />} disabled={submitting} onClick={addDraft}>手动添加</Button></Space>}
             styles={{ header: { padding: "8px 20px", minHeight: 44 }, body: { padding: 0 } }}
           >
             <Form form={draftForm} component={false}>
@@ -1296,6 +1305,7 @@ export default function SettingsPage() {
                 dataSource={[...accounts, ...drafts]}
                 components={TABLE_COMPONENTS}
                 pagination={false}
+                scroll={{ x: "max-content" }}
                 locale={{ emptyText: "暂无账号" }}
               />
             </Form>
@@ -1309,11 +1319,27 @@ export default function SettingsPage() {
                 </Button>
               </Flex>
             ) : null}
-            <div className="table-note">每个账号独立执行任务。触发方式、执行时刻与轮询间隔始终走全局，其余参数可通过「配置」按账号覆盖。</div>
+            <div className="table-note">触发方式、执行时刻与轮询间隔走全局，其余参数可按账号覆盖。</div>
           </Card>
+          <NotifyCard
+            value={saved?.notify}
+            onUpdated={(next) => {
+              setSaved(next);
+              form.setFieldValue("notify", next.notify);
+              syncDraft();
+            }}
+          />
       </div>
       </div>
       </Form>
+
+      <QrLoginModal
+        open={qrOpen}
+        onCancel={() => setQrOpen(false)}
+        onSuccess={() => {
+          load();
+        }}
+      />
 
       <Drawer
         title={overrideTarget ? `单独配置：${overrideTarget.name}` : "单独配置"}

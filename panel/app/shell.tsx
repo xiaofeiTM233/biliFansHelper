@@ -1,12 +1,13 @@
 // panel/app/shell.tsx
 "use client";
 
-import { DisconnectOutlined, KeyOutlined, LinkOutlined, LockOutlined, LogoutOutlined } from "@ant-design/icons";
-import { App as AntApp, Button, Card, Checkbox, ConfigProvider, Form, Input, Layout, Menu, Space, Spin, Tag, Typography, theme } from "antd";
+import { DisconnectOutlined, KeyOutlined, LinkOutlined, LockOutlined, LogoutOutlined, MenuOutlined } from "@ant-design/icons";
+import { App as AntApp, Button, Card, Checkbox, ConfigProvider, Drawer, Form, Grid, Input, Layout, Menu, Space, Spin, Tag, Typography, theme } from "antd";
 import type { MenuProps } from "antd";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode, type SVGProps } from "react";
 import { connect, DEFAULT_API_BASE, logout, resetAll, useConnection, verify } from "@/lib/connection";
+import { useThemeMode } from "./providers";
 
 // antd 会向图标注入 item-icon 类名，必须透传到 svg，菜单项才会按规则留出图标与文字的间距
 function MenuIcon({ children, ...props }: SVGProps<SVGSVGElement> & { children: ReactNode }) {
@@ -268,6 +269,10 @@ function MainLayout({ children }: { children: ReactNode }) {
   const { token } = theme.useToken();
   const { connection } = useConnection();
   const [collapsed, setCollapsed] = useState(false);
+  const { mode, toggleTheme } = useThemeMode();
+  const screens = Grid.useBreakpoint();
+  const isMobile = screens.md === false;
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   // 页面会以 .html 地址直接打开，去掉后缀才能与预渲染时的路径一致，否则水合时标题文本对不上
   const current = pathname === "/" ? "/" : pathname.replace(/\.html$/, "").replace(/\/+$/, "");
   const borderColor = token.colorBorderSecondary;
@@ -276,6 +281,7 @@ function MainLayout({ children }: { children: ReactNode }) {
 
   return (
     <Layout style={{ minHeight: "100vh" }}>
+      {!isMobile && (
       <Layout.Sider
         collapsed={collapsed}
         trigger={null}
@@ -325,7 +331,7 @@ function MainLayout({ children }: { children: ReactNode }) {
         <ConfigProvider theme={SIDER_MENU_THEME}>
           <Menu
             mode="inline"
-            theme="dark"
+            theme={mode}
             inlineIndent={16}
             items={MENU_ITEMS}
             selectedKeys={[current]}
@@ -333,6 +339,48 @@ function MainLayout({ children }: { children: ReactNode }) {
             style={{ flex: 1, borderInlineEnd: "none", background: "transparent", paddingBlock: 8 }}
           />
         </ConfigProvider>
+        <div
+          role="button"
+          tabIndex={0}
+          aria-label={mode === "dark" ? "切换浅色模式" : "切换深色模式"}
+          title={mode === "dark" ? "切换浅色模式" : "切换深色模式"}
+          onClick={toggleTheme}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") toggleTheme();
+          }}
+          style={{
+            height: 44,
+            flexShrink: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: collapsed ? "center" : "flex-start",
+            gap: 10,
+            padding: collapsed ? 0 : "0 24px",
+            borderTop: `1px solid ${borderColor}`,
+            color: token.colorTextSecondary,
+            cursor: "pointer",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {mode === "dark" ? (
+            <MenuIcon>
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2" />
+              <path d="M12 20v2" />
+              <path d="m4.93 4.93 1.41 1.41" />
+              <path d="m17.66 17.66 1.41 1.41" />
+              <path d="M2 12h2" />
+              <path d="M20 12h2" />
+              <path d="m6.34 17.66-1.41 1.41" />
+              <path d="m19.07 4.93-1.41 1.41" />
+            </MenuIcon>
+          ) : (
+            <MenuIcon>
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+            </MenuIcon>
+          )}
+          {!collapsed && <span>{mode === "dark" ? "浅色模式" : "深色模式"}</span>}
+        </div>
         <div
           role="button"
           tabIndex={0}
@@ -363,35 +411,113 @@ function MainLayout({ children }: { children: ReactNode }) {
           {!collapsed && <span>{collapseLabel}</span>}
         </div>
       </Layout.Sider>
-      <Layout>
+      )}
+      {isMobile && (
+        <Drawer
+          placement="left"
+          open={mobileMenuOpen}
+          onClose={() => setMobileMenuOpen(false)}
+          width={230}
+          closable={false}
+          styles={{ body: { padding: 0, display: "flex", flexDirection: "column", height: "100%", background: mode === "dark" ? "#141414" : "#ffffff" } }}
+        >
+          <div style={{ height: 56, display: "flex", alignItems: "center", gap: 10, padding: "0 16px", borderBottom: `1px solid ${borderColor}` }}>
+            <span style={{ width: 28, height: 28, borderRadius: 8, background: token.colorPrimary, color: "#fff", display: "grid", placeItems: "center", flexShrink: 0 }}>
+              <MenuIcon>
+                <path d="M12 3l2.7 5.5 6 .9-4.3 4.2 1 6-5.4-2.8-5.4 2.8 1-6L3.3 9.4l6-.9z" />
+              </MenuIcon>
+            </span>
+            <span style={{ fontSize: 16, fontWeight: 600, color: token.colorText }}>粉丝团任务助手</span>
+          </div>
+          <ConfigProvider theme={SIDER_MENU_THEME}>
+            <Menu
+              mode="inline"
+              theme={mode}
+              inlineIndent={16}
+              items={MENU_ITEMS}
+              selectedKeys={[current]}
+              onClick={({ key }) => {
+                setMobileMenuOpen(false);
+                router.push(key);
+              }}
+              style={{ flex: 1, borderInlineEnd: "none", background: "transparent", paddingBlock: 8 }}
+            />
+          </ConfigProvider>
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={toggleTheme}
+            style={{
+              height: 48,
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              padding: "0 20px",
+              borderTop: `1px solid ${borderColor}`,
+              color: token.colorTextSecondary,
+              cursor: "pointer",
+            }}
+          >
+            {mode === "dark" ? (
+              <MenuIcon>
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2" /><path d="M12 20v2" />
+                <path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" />
+                <path d="M2 12h2" /><path d="M20 12h2" />
+                <path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
+              </MenuIcon>
+            ) : (
+              <MenuIcon>
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+              </MenuIcon>
+            )}
+            <span>{mode === "dark" ? "浅色模式" : "深色模式"}</span>
+          </div>
+        </Drawer>
+      )}
+      <Layout style={{ minWidth: 0 }}>
         <Layout.Header
           style={{
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            padding: "0 24px",
+            padding: isMobile ? "0 12px" : "0 24px",
+            height: isMobile ? 52 : 64,
+            lineHeight: isMobile ? "52px" : "64px",
             borderBottom: `1px solid ${borderColor}`,
           }}
         >
-          <span style={{ fontSize: 15, fontWeight: 600 }}>{PAGE_TITLES[current] ?? "仪表盘"}</span>
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 12 }}>
-            {connection.apiBase ? (
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+            {isMobile && (
+              <Button
+                type="text"
+                icon={<MenuOutlined />}
+                aria-label="打开导航菜单"
+                onClick={() => setMobileMenuOpen(true)}
+              />
+            )}
+            <span style={{ fontSize: 15, fontWeight: 600, whiteSpace: "nowrap" }}>{PAGE_TITLES[current] ?? "仪表盘"}</span>
+          </span>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: isMobile ? 6 : 12 }}>
+            {!isMobile && connection.apiBase ? (
               <Typography.Text type="secondary" style={{ fontSize: 12 }} title={connection.apiBase}>
                 {connection.apiBase}
               </Typography.Text>
             ) : null}
             <Tag color="success" style={{ marginInlineEnd: 0 }}>
-              ● 服务正常
+              {isMobile ? "● 正常" : "● 服务正常"}
             </Tag>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              自动刷新已开启
-            </Typography.Text>
+            {!isMobile && (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                自动刷新已开启
+              </Typography.Text>
+            )}
             <Button type="text" size="small" icon={<LogoutOutlined />} onClick={logout}>
-              断开
+              {isMobile ? "" : "断开"}
             </Button>
           </span>
         </Layout.Header>
-        <Layout.Content style={{ padding: 24 }}>{children}</Layout.Content>
+        <Layout.Content style={{ padding: isMobile ? 12 : 24, minWidth: 0 }}>{children}</Layout.Content>
       </Layout>
     </Layout>
   );
