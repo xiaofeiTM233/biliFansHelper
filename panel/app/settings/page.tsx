@@ -163,8 +163,8 @@ const OVERRIDE_NUMBERS: OverrideField[] = [
   { name: "min_intimacy_threshold", label: "今日亲密度阈值", min: 0, unit: "点", help: "0 表示不限制" },
 ];
 const OVERRIDE_LISTS: { name: ListField; label: string }[] = [
-  { name: "whitelist", label: "白名单（主播 uid，逗号分隔）" },
-  { name: "blacklist", label: "黑名单（主播 uid，逗号分隔）" },
+  { name: "whitelist", label: "白名单" },
+  { name: "blacklist", label: "黑名单" },
 ];
 
 // 三个名单字段共用编辑弹窗的标题、单位与提示
@@ -267,12 +267,6 @@ function changedKeys(draft: FormValues, saved: Settings): string[] {
     if (Array.isArray(a) && Array.isArray(b)) return !sameList(a, b, key);
     return a !== b;
   });
-}
-
-function splitOverrideIds(text: string): number[] | null {
-  const tokens = text.split(/[,，\s]+/).filter(Boolean);
-  if (tokens.some((t) => !/^\d+$/.test(t) || Number(t) <= 0)) return null;
-  return [...new Set(tokens.map(Number))];
 }
 
 // 设置行：左标签与短说明（完整口径收进提示），右控件，分隔线收尾
@@ -714,19 +708,22 @@ function OverrideNumberItem({ name, label, min, unit, help }: OverrideField) {
   );
 }
 
-function OverrideListItem({ name, label }: { name: ListField; label: string }) {
+// 名单项与设置页共用选择器弹窗，右侧只展示数量与编辑入口，未勾选时回显全局值
+function OverrideListItem({ name, label, onEdit }: { name: ListField; label: string; onEdit: (name: ListField) => void }) {
   const formInstance = Form.useFormInstance();
   const own = Form.useWatch(`${name}_own`) as boolean | undefined;
-  const text = Form.useWatch(`${name}_text`) as string | undefined;
+  const value = Form.useWatch(name) as number[] | undefined;
+  const count = value?.length ?? 0;
   return (
     <OverrideItem label={label} own={!!own} setOwn={(v) => formInstance.setFieldValue(`${name}_own`, v)}>
-      <Input
-        value={text}
-        style={{ width: FIELD_WIDTH }}
-        disabled={!own}
-        placeholder="空 = 不启用"
-        onChange={(e) => formInstance.setFieldValue(`${name}_text`, e.target.value)}
-      />
+      <Flex align="center" gap={8}>
+        <Typography.Text type={own ? undefined : "secondary"} style={{ whiteSpace: "nowrap" }}>
+          {count > 0 ? `${count} 个主播` : "空 = 不启用"}
+        </Typography.Text>
+        <Button size="small" disabled={!own} onClick={() => onEdit(name)}>
+          编辑
+        </Button>
+      </Flex>
     </OverrideItem>
   );
 }
@@ -769,6 +766,8 @@ export default function SettingsPage() {
   const draftIdRef = useRef(0);
   const [overrideForm] = Form.useForm();
   const [overrideTarget, setOverrideTarget] = useState<Account | null>(null);
+  // 单独配置抽屉里的名单编辑复用设置页的选择器弹窗，单独记当前编辑的名单字段
+  const [overridePicker, setOverridePicker] = useState<ListField | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [draft, setDraft] = useState<FormValues | null>(null);
   const [customInterval, setCustomInterval] = useState(false);
@@ -1037,8 +1036,9 @@ export default function SettingsPage() {
 
   const openOverrides = (account: Account) => {
     if (!saved) return;
+    setOverridePicker(null);
     setOverrideTarget(account);
-    const values: Record<string, number | boolean | string> = {};
+    const values: Record<string, number | boolean | number[]> = {};
     const overrides = account.overrides ?? {};
     for (const field of OVERRIDE_NUMBERS) {
       values[`${field.name}_own`] = field.name in overrides;
@@ -1046,28 +1046,26 @@ export default function SettingsPage() {
     }
     for (const field of OVERRIDE_LISTS) {
       values[`${field.name}_own`] = field.name in overrides;
-      const list = (overrides[field.name] ?? saved[field.name]) as number[];
-      values[`${field.name}_text`] = joinList(list);
+      values[field.name] = [...((overrides[field.name] ?? saved[field.name]) as number[])];
     }
     overrideForm.setFieldsValue(values);
+  };
+
+  const closeOverrides = () => {
+    setOverrideTarget(null);
+    setOverridePicker(null);
   };
 
   const saveOverrides = async () => {
     if (!overrideTarget) return;
     // 抽屉里的控件不经 Form.Item 注册，validateFields 只返回已注册字段会拿到空对象，需直接读整份表单存储
-    const values = overrideForm.getFieldsValue(true) as Record<string, number | boolean | string>;
+    const values = overrideForm.getFieldsValue(true) as Record<string, number | boolean | number[]>;
     const overrides: Record<string, unknown> = {};
     for (const field of OVERRIDE_NUMBERS) {
       if (values[`${field.name}_own`]) overrides[field.name] = values[field.name];
     }
     for (const field of OVERRIDE_LISTS) {
-      if (!values[`${field.name}_own`]) continue;
-      const ids = splitOverrideIds(String(values[`${field.name}_text`] ?? ""));
-      if (!ids) {
-        message.error(`${field.label}格式有误`);
-        return;
-      }
-      overrides[field.name] = ids;
+      if (values[`${field.name}_own`]) overrides[field.name] = values[field.name];
     }
     await runAccountAction(
       overrideTarget,
@@ -1453,7 +1451,7 @@ export default function SettingsPage() {
       <Drawer
         title={overrideTarget ? `单独配置：${overrideTarget.name}` : "单独配置"}
         open={overrideTarget !== null}
-        onClose={() => setOverrideTarget(null)}
+        onClose={closeOverrides}
         width={560}
         destroyOnHidden
         extra={
@@ -1473,11 +1471,11 @@ export default function SettingsPage() {
               <OverrideNumberItem key={field.name} {...field} />
             ))}
             {OVERRIDE_LISTS.map((field) => (
-              <OverrideListItem key={field.name} {...field} />
+              <OverrideListItem key={field.name} {...field} onEdit={setOverridePicker} />
             ))}
             <Form.Item style={{ marginBottom: 0 }}>
               <Flex justify="flex-end" gap={8}>
-                <Button onClick={() => setOverrideTarget(null)}>取消</Button>
+                <Button onClick={closeOverrides}>取消</Button>
                 <Button type="primary" htmlType="submit">
                   保存
                 </Button>
@@ -1499,6 +1497,22 @@ export default function SettingsPage() {
         value={picker ? ((form.getFieldValue(picker) as number[] | undefined) ?? []) : []}
         onCancel={() => setPicker(null)}
         onOk={applyPicker}
+      />
+      <RoomPickerModal
+        open={overridePicker !== null}
+        field={overridePicker}
+        rooms={rooms}
+        value={overridePicker ? ((overrideForm.getFieldValue(overridePicker) as number[] | undefined) ?? []) : []}
+        limit={null}
+        watchStart=""
+        medals={medals}
+        accounts={accounts}
+        policy={null}
+        onCancel={() => setOverridePicker(null)}
+        onOk={(ids) => {
+          if (overridePicker) overrideForm.setFieldValue(overridePicker, ids);
+          setOverridePicker(null);
+        }}
       />
       <DanmakuContentModal
         open={poolOpen}
