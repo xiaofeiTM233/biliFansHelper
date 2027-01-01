@@ -87,7 +87,7 @@ const TASK_MODE_OPTIONS: { value: TaskMode; label: string }[] = [
 ];
 // 观看没有定时模式，自动为到达开始时间按顺序观看一轮，没有每轮轮询
 const WATCH_MODE_OPTIONS = TASK_MODE_OPTIONS.filter((option) => option.value !== "scheduled");
-// 触发方式说明随模式联动
+// 执行模式说明随模式联动，悬停标签时展示
 const MODE_DESC: Record<TaskMode, string> = {
   manual: "仅任务面板手动执行",
   auto: "每轮轮询自动执行",
@@ -223,7 +223,7 @@ function splitOverrideIds(text: string): number[] | null {
   return [...new Set(tokens.map(Number))];
 }
 
-// 设置行：左标签与短说明（完整口径收进提示），右控件，分隔线收尾
+// 设置行：左标签与短说明（完整口径收进提示），右控件，分隔线收尾；没有短说明时提示挂在标签上
 function SettingRow({
   label,
   desc,
@@ -235,14 +235,23 @@ function SettingRow({
   tip?: string;
   children: React.ReactNode;
 }) {
+  const labelNode = <div style={{ fontSize: 14, lineHeight: "22px" }}>{label}</div>;
   const descNode = desc ? (
     <div style={{ fontSize: 12, lineHeight: "16px", color: "var(--ant-color-text-tertiary)" }}>{desc}</div>
   ) : null;
   return (
     <Flex align="center" justify="space-between" gap={12} className="setting-row" style={{ padding: "7px 0" }}>
       <div style={{ flex: "0 0 auto", minWidth: 110 }}>
-        <div style={{ fontSize: 14, lineHeight: "22px" }}>{label}</div>
-        {tip ? <Tooltip title={tip}>{descNode}</Tooltip> : descNode}
+        {descNode ? (
+          <>
+            {labelNode}
+            {tip ? <Tooltip title={tip}>{descNode}</Tooltip> : descNode}
+          </>
+        ) : tip ? (
+          <Tooltip title={tip}>{labelNode}</Tooltip>
+        ) : (
+          labelNode
+        )}
       </div>
       <Flex align="center" justify="flex-end" gap={8} wrap style={{ flex: 1, minWidth: 0 }}>
         {children}
@@ -251,7 +260,7 @@ function SettingRow({
   );
 }
 
-// 触发方式与执行时刻两行，定时模式下展开时刻标签编辑
+// 执行模式与执行时刻两行，定时模式下展开时刻标签编辑
 function TaskTriggerRows({ task, onChange }: { task: TaskKey; onChange: () => void }) {
   const form = Form.useFormInstance();
   const mode = (Form.useWatch(`${task}_mode`) as TaskMode | undefined) ?? "manual";
@@ -263,8 +272,8 @@ function TaskTriggerRows({ task, onChange }: { task: TaskKey; onChange: () => vo
   return (
     <>
       <SettingRow
-        label="触发方式"
-        desc={mode === "auto" ? (AUTO_DESC[task] ?? MODE_DESC.auto) : MODE_DESC[mode]}
+        label="执行模式"
+        tip={mode === "auto" ? (AUTO_DESC[task] ?? MODE_DESC.auto) : MODE_DESC[mode]}
       >
         <Form.Item name={`${task}_mode`} noStyle>
           <Segmented size="small" options={task === "watch" ? WATCH_MODE_OPTIONS : TASK_MODE_OPTIONS} />
@@ -1196,7 +1205,7 @@ export default function SettingsPage() {
 
         <Card title={<CardTitle icon={<PlayCircleOutlined />}>观看任务</CardTitle>} extra={<Typography.Text type="secondary" style={{ fontSize: 12 }}>单线程顺序观看</Typography.Text>} styles={CARD_STYLES}>
           <TaskTriggerRows task="watch" onChange={autosave} />
-          <SettingRow label="开始时间" desc="留空不启用顺序" tip="触发方式为自动时，每天从该时刻开始按顺序观看一轮；留空则不启用">
+          <SettingRow label="开始时间" desc="留空不启用顺序" tip="执行模式为自动时，每天从该时刻开始按顺序观看一轮；留空则不启用">
             <Form.Item
               name="watch_order_start"
               noStyle
@@ -1319,7 +1328,7 @@ export default function SettingsPage() {
                 </Button>
               </Flex>
             ) : null}
-            <div className="table-note">每个账号独立执行任务。触发方式、执行时刻与轮询间隔始终走全局，其余参数可通过「配置」按账号覆盖。</div>
+            <div className="table-note">每个账号独立执行任务。执行模式、执行时刻与轮询间隔始终走全局，其余参数可通过「配置」按账号覆盖。</div>
           </Card>
       </div>
       </div>
@@ -1341,7 +1350,7 @@ export default function SettingsPage() {
       >
         <Flex vertical gap={12}>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            勾选后按账号值执行，未勾选的项跟随全局。触发模式、定时时刻与轮询间隔不支持按账号覆盖。
+            勾选后按账号值执行，未勾选的项跟随全局。执行模式、定时时刻与轮询间隔不支持按账号覆盖。
           </Typography.Text>
           <Form form={overrideForm} layout="vertical" onFinish={saveOverrides}>
             {OVERRIDE_NUMBERS.map((field) => (
