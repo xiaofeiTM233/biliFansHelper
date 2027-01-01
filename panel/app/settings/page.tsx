@@ -1054,7 +1054,8 @@ export default function SettingsPage() {
 
   const saveOverrides = async () => {
     if (!overrideTarget) return;
-    const values = (await overrideForm.validateFields()) as Record<string, number | boolean | string>;
+    // 抽屉里的控件不经 Form.Item 注册，validateFields 只返回已注册字段会拿到空对象，需直接读整份表单存储
+    const values = overrideForm.getFieldsValue(true) as Record<string, number | boolean | string>;
     const overrides: Record<string, unknown> = {};
     for (const field of OVERRIDE_NUMBERS) {
       if (values[`${field.name}_own`]) overrides[field.name] = values[field.name];
