@@ -63,6 +63,9 @@ type PickerField = "watch_order_rooms" | "whitelist" | "blacklist";
 // 观看顺序里每个房间固定观看的分钟数，与后端 WATCH_ORDER_MINUTES 一致
 const WATCH_ORDER_MINUTES = 150;
 
+// 设置页所有短值输入控件统一宽度，数值、时刻与区间输入彼此对齐且不至于过宽
+const FIELD_WIDTH = 120;
+
 // 按开始时刻估算到 24:00 能排几个房间，未设置开始时刻时返回 null 表示不限制
 function watchOrderCapacity(start: string | undefined): number | null {
   if (!start || !/^([01]\d|2[0-3]):[0-5]\d$/.test(start)) return null;
@@ -300,9 +303,8 @@ function TaskTriggerRows({ task, onChange }: { task: TaskKey; onChange: () => vo
               needConfirm={false}
               allowClear={false}
               placeholder="添加"
-              size="small"
               onChange={(value: Dayjs | null) => value && setTimes([...times, value.format("HH:mm")])}
-              style={{ width: 92 }}
+              style={{ width: FIELD_WIDTH }}
             />
           </Flex>
         </SettingRow>
@@ -562,7 +564,7 @@ function DanmakuContentModal({
 function NumField({ name, min, unit }: { name: keyof Settings; min: number; unit?: string }) {
   return (
     <Form.Item name={name} noStyle rules={[{ required: true, message: "请填写数值" }]}>
-      <InputNumber min={min} addonAfter={unit} style={{ width: 120 }} />
+      <InputNumber min={min} addonAfter={unit} style={{ width: FIELD_WIDTH }} />
     </Form.Item>
   );
 }
@@ -577,9 +579,9 @@ function RangeInput({ value, onChange }: { value?: (number | null)[]; onChange?:
   return (
     <Flex align="center" gap={8}>
       <span>第</span>
-      <InputNumber min={1} precision={0} value={value?.[0] ?? null} onChange={(item) => update(0, item)} placeholder="起" style={{ width: 96 }} />
+      <InputNumber min={1} precision={0} value={value?.[0] ?? null} onChange={(item) => update(0, item)} placeholder="起" style={{ width: FIELD_WIDTH }} />
       <span>~</span>
-      <InputNumber min={1} precision={0} value={value?.[1] ?? null} onChange={(item) => update(1, item)} placeholder="止" style={{ width: 96 }} />
+      <InputNumber min={1} precision={0} value={value?.[1] ?? null} onChange={(item) => update(1, item)} placeholder="止" style={{ width: FIELD_WIDTH }} />
       <span>个</span>
     </Flex>
   );
@@ -610,7 +612,7 @@ function OverrideNumberItem({ name, label, min, unit, help }: OverrideField) {
           value={value}
           min={min}
           addonAfter={unit}
-          style={{ width: 160 }}
+          style={{ width: FIELD_WIDTH }}
           disabled={!own}
           onChange={(v) => formInstance.setFieldValue(name, typeof v === "number" ? v : min)}
         />
@@ -1198,7 +1200,7 @@ export default function SettingsPage() {
           </SettingRow>
           <SettingRow label="点赞间隔" desc="同一房间两轮之间">
             <Form.Item name="like_cd" noStyle rules={[{ required: true, message: "请填写数值" }]}>
-              <InputNumber min={0} addonAfter="秒" style={{ width: 120 }} />
+              <InputNumber min={0} addonAfter="秒" style={{ width: FIELD_WIDTH }} />
             </Form.Item>
           </SettingRow>
         </Card>
@@ -1212,7 +1214,7 @@ export default function SettingsPage() {
               getValueProps={(value: string | undefined) => ({ value: value ? dayjs(value, "HH:mm") : null })}
               normalize={(value: Dayjs | null) => (value ? value.format("HH:mm") : "")}
             >
-              <TimePicker format="HH:mm" minuteStep={5} needConfirm={false} allowClear placeholder="留空不启用" style={{ width: 120 }} />
+              <TimePicker format="HH:mm" minuteStep={5} needConfirm={false} allowClear placeholder="留空不启用" style={{ width: FIELD_WIDTH }} />
             </Form.Item>
           </SettingRow>
           <SettingRow label="自动补位" desc="按亲密度补满空位">
