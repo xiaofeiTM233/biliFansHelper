@@ -226,7 +226,7 @@ function splitOverrideIds(text: string): number[] | null {
   return [...new Set(tokens.map(Number))];
 }
 
-// 设置行：左标签与短说明（完整口径收进提示），右控件，分隔线收尾；没有短说明时提示挂在标签上
+// 设置行：左标签与短说明（完整口径收进提示），右控件，分隔线收尾
 function SettingRow({
   label,
   desc,
@@ -272,12 +272,11 @@ function TaskTriggerRows({ task, onChange }: { task: TaskKey; onChange: () => vo
     form.setFieldValue(`${task}_times`, [...new Set(next)].sort());
     onChange();
   };
+  // 当前模式的说明固定显示在左侧，同时作为悬停提示
+  const modeDesc = mode === "auto" ? (AUTO_DESC[task] ?? MODE_DESC.auto) : MODE_DESC[mode];
   return (
     <>
-      <SettingRow
-        label="执行模式"
-        tip={mode === "auto" ? (AUTO_DESC[task] ?? MODE_DESC.auto) : MODE_DESC[mode]}
-      >
+      <SettingRow label="执行模式" desc={modeDesc} tip={modeDesc}>
         <Form.Item name={`${task}_mode`} noStyle>
           <Segmented size="small" options={task === "watch" ? WATCH_MODE_OPTIONS : TASK_MODE_OPTIONS} />
         </Form.Item>
