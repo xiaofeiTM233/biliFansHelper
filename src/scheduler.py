@@ -122,6 +122,13 @@ class _WatchEntry(NamedTuple):
     fixed_minutes: int | None
 
 
+class _DanmakuPlan(NamedTuple):
+    # 弹幕发送计划：本轮条数按每日上限补足，各房间已发条数不同所以条数可以不同
+    room: RoomState
+    pool: list[Danmaku]
+    quota: int
+
+
 class AccountState:
     # 单账号状态表：panel 建档、任务面板回填、每日重置与节流过滤
 
@@ -497,9 +504,13 @@ class AccountWorker:
         return msg, random.choice(others) if others else msg
 
     async def run_danmaku(
-        self, room_ids: set[int] | None = None, *, manual: bool = False
+        self,
+        room_ids: set[int] | None = None,
+        *,
+        manual: bool = False,
+        round_robin: bool = False,
     ) -> None:
-        # 弹幕任务：未开播的待做房间发满单轮条数，间隔 danmaku_cd，可按指定房间执行
+        # 弹幕任务：未开播的待做房间各发满单轮条数，间隔 danmaku_cd，可按指定房间执行
         # 开播状态只约束自动调度，手动执行用户点名即发送；当日已发条数以工具自己的记录为准，面板进度仅作展示
         targets = [
             r
@@ -511,6 +522,7 @@ class AccountWorker:
         ]
         # 跨天后前一天的房间状态已被清空，本轮在每个发送点前检查日期并停止
         day = date.today()
+        plans: list[_DanmakuPlan] = []
         for room in targets:
             if self._past_new_day(day):
                 return
@@ -523,40 +535,57 @@ class AccountWorker:
                 )
                 continue
             logger.info(f"{self.account_tag}{self._room_tag(room)} 弹幕任务：开始执行")
-            sent = 0
-            failed = False
-            # 补足到每日上限为止，已发条数取工具自己的记录，不依赖面板是否已计入
+            # 本轮条数补足到每日上限为止，已发条数取工具自己的记录，不依赖面板是否已计入
             remaining = DANMAKU_DAILY_LIMIT - room.danmaku_sent
-            for _ in range(min(self.settings.danmaku_count, remaining)):
-                if self._past_new_day(day):
-                    return
-                try:
-                    await self.api.send_danmaku(room.room_id, *self._pick_danmaku(pool))
-                except BiliApiError as e:
-                    self._mark_failed(room, "sendDanmu")
-                    logger.info(
-                        f"{self.account_tag}{self._room_tag(room)} 弹幕任务：执行异常（{e}）"
-                    )
-                    failed = True
-                    break
-                sent += 1
-                room.danmaku_sent += 1
-                self._clear_failed(room, "sendDanmu")
-                await asyncio.sleep(self.settings.danmaku_cd)
-            if not failed:
+            plans.append(
+                _DanmakuPlan(room, pool, min(self.settings.danmaku_count, remaining))
+            )
+        # 顺序模式每个房间连发完本轮条数再下一个；轮回模式按轮次展开，每轮各房间各发一条，条数少的房间发完后不再出现
+        if round_robin:
+            rounds = max((p.quota for p in plans), default=0)
+            order = [p for i in range(rounds) for p in plans if i < p.quota]
+        else:
+            order = [p for p in plans for _ in range(p.quota)]
+        sent: dict[int, int] = {}
+        # 发送失败的房间退出本轮后续发送点，不再重试，其余房间继续
+        failed: set[int] = set()
+        for plan in order:
+            if plan.room.room_id in failed:
+                continue
+            if self._past_new_day(day):
+                return
+            try:
+                await self.api.send_danmaku(
+                    plan.room.room_id, *self._pick_danmaku(plan.pool)
+                )
+            except BiliApiError as e:
+                self._mark_failed(plan.room, "sendDanmu")
+                failed.add(plan.room.room_id)
+                logger.info(
+                    f"{self.account_tag}{self._room_tag(plan.room)} 弹幕任务：执行异常（{e}）"
+                )
+                continue
+            sent[plan.room.room_id] = sent.get(plan.room.room_id, 0) + 1
+            plan.room.danmaku_sent += 1
+            self._clear_failed(plan.room, "sendDanmu")
+            await asyncio.sleep(self.settings.danmaku_cd)
+        for plan in plans:
+            room = plan.room
+            count = sent.get(room.room_id, 0)
+            if room.room_id not in failed:
                 logger.info(
                     f"{self.account_tag}{self._room_tag(room)} 弹幕任务：执行正常"
                 )
-            self.state.stats.danmaku_sent += sent
+            self.state.stats.danmaku_sent += count
             if (
-                sent
-                and room.danmaku_sent - sent < DANMAKU_DAILY_LIMIT <= room.danmaku_sent
+                count
+                and room.danmaku_sent - count < DANMAKU_DAILY_LIMIT <= room.danmaku_sent
             ):
                 # 本轮有发送且由此达到每日上限时记一次弹幕完成
                 self.state.stats.danmaku_done += 1
             self._touch()
             # 发送后延后拉一次面板，只为把结果显示到面板上，不作为下一轮是否发送的依据
-            if sent:
+            if count:
                 self._schedule_status_refresh(room)
 
     def start_like(
@@ -1223,7 +1252,10 @@ class Scheduler:
                     if watch_order:
                         worker.queue_watch_order()
                     if "danmaku" in tasks:
-                        await worker.run_danmaku()
+                        # 自动模式每轮都经过这里，轮回发送让同一房间的两条之间隔着其他房间；定时模式一轮只在时刻命中时跑一次，保持按房间连发
+                        await worker.run_danmaku(
+                            round_robin=self.settings.task_mode("danmaku") == "auto"
+                        )
                     if "like" in tasks:
                         worker.start_like()
                 except BiliApiError as e:

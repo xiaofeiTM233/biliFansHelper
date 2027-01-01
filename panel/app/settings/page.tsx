@@ -94,6 +94,13 @@ const MODE_DESC: Record<TaskMode, string> = {
   scheduled: "每天按时刻自动执行",
 };
 const WATCH_AUTO_DESC = "到达开始时间按顺序观看一轮";
+// 弹幕自动模式每轮都触发，轮回发送让同一房间的两条之间隔着其他房间
+const DANMAKU_AUTO_DESC = "每轮轮询自动执行，多房间轮回发送";
+// 观看与弹幕的自动模式各有一句专属说明，其余取通用说明
+const AUTO_DESC: Partial<Record<TaskKey, string>> = {
+  watch: WATCH_AUTO_DESC,
+  danmaku: DANMAKU_AUTO_DESC,
+};
 
 // 与后端 ACCOUNT_OVERRIDE_FIELDS 保持一致，模式、时刻与 interval 只走全局
 const OVERRIDE_NUMBERS: OverrideField[] = [
@@ -255,7 +262,10 @@ function TaskTriggerRows({ task, onChange }: { task: TaskKey; onChange: () => vo
   };
   return (
     <>
-      <SettingRow label="触发方式" desc={task === "watch" && mode === "auto" ? WATCH_AUTO_DESC : MODE_DESC[mode]}>
+      <SettingRow
+        label="触发方式"
+        desc={mode === "auto" ? (AUTO_DESC[task] ?? MODE_DESC.auto) : MODE_DESC[mode]}
+      >
         <Form.Item name={`${task}_mode`} noStyle>
           <Segmented size="small" options={task === "watch" ? WATCH_MODE_OPTIONS : TASK_MODE_OPTIONS} />
         </Form.Item>

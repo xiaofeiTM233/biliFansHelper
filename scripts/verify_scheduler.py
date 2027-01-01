@@ -46,6 +46,8 @@ class StubApi:
         self.liked_rooms = set()
         self.drop_like_rooms = set()
         self.fail_like_rooms = set()
+        # fail_danmaku_rooms 内的房间弹幕发送抛错，模拟风控或鉴权异常
+        self.fail_danmaku_rooms = set()
         self.gray_rooms = set()
         self.full_rooms = set()
         # 各房间粉丝团表情包打桩数据与拉取计数，fail_emote_rooms 内的房间拉取抛错
@@ -107,6 +109,8 @@ class StubApi:
         return self.emoticons.get(room_id, [])
 
     async def send_danmaku(self, room_id, content, retry):
+        if room_id in self.fail_danmaku_rooms:
+            raise BiliApiError(-352, "鉴权无效")
         self.danmaku_sent.append((room_id, content))
         return content.msg
 
@@ -252,6 +256,50 @@ async def main() -> None:
     await scheduler.run_tasks_now("danmaku", account="验收号", room_ids=[100, 200])
     assert stub.following_calls == following + 1, "多房间应共用一次刷新"
     assert {room for room, _ in stub.danmaku_sent} == {100}, "勾选触发应跳过直播中房间"
+
+    # 轮回模式：每轮各房间各发一条后再进入下一轮；顺序模式仍是每个房间连发完再下一个
+    stub.medal_pages[1]["room_info"]["living_status"] = 0
+    await worker.refresh()
+    # 已发条数归零，使各段断言的条数可以预知
+    worker.state.rooms[100].danmaku_sent = 0
+    worker.state.rooms[200].danmaku_sent = 0
+    stub.danmaku_sent.clear()
+    await worker.run_danmaku(round_robin=True)
+    assert [room for room, _ in stub.danmaku_sent] == [100, 200, 100, 200], (
+        "轮回模式应按房间交替发送"
+    )
+    stub.danmaku_sent.clear()
+    await worker.run_danmaku()
+    assert [room for room, _ in stub.danmaku_sent] == [100, 100, 200, 200], (
+        "顺序模式应每个房间连发完再下一个"
+    )
+    # 轮回模式下某房间发送失败只退出该房间的后续发送点，其余房间继续发完
+    stub.fail_danmaku_rooms.add(100)
+    stub.danmaku_sent.clear()
+    await worker.run_danmaku(round_robin=True)
+    assert [room for room, _ in stub.danmaku_sent] == [200, 200], (
+        "轮回模式下单房间失败不应影响其他房间"
+    )
+    assert "sendDanmu" in worker.state.rooms[100].failed_tasks, (
+        "发送失败的房间应标记弹幕失败"
+    )
+    stub.fail_danmaku_rooms.clear()
+    # 自动模式的弹幕经调度入口走轮回发送，定时与手动入口仍按房间连发
+    scheduler.settings.danmaku_mode = "auto"
+    stub.danmaku_sent.clear()
+    await scheduler._run_round({"danmaku"}, now=now)
+    assert [room for room, _ in stub.danmaku_sent] == [100, 200, 100, 200], (
+        "自动模式应按轮回发送弹幕"
+    )
+    scheduler.settings.danmaku_mode = "scheduled"
+    stub.danmaku_sent.clear()
+    await scheduler._run_round({"danmaku"}, now=now)
+    assert [room for room, _ in stub.danmaku_sent] == [100, 100, 200, 200], (
+        "定时模式应按房间连发弹幕"
+    )
+    scheduler.settings.danmaku_mode = "manual"
+    stub.medal_pages[1]["room_info"]["living_status"] = 1
+    worker.state.rooms[200].danmaku_sent = 0
 
     # 操作列单行执行携带 manual：直播中房间也发弹幕，未开播房间也点赞
     stub.danmaku_sent.clear()
