@@ -3,7 +3,7 @@
 
 import { api } from "@/lib/api";
 import { applyLocalToken } from "@/lib/connection";
-import type { Account, AccountMedals, Room, Settings, TaskMode } from "@/lib/types";
+import type { Account, AccountMedals, Room, Settings } from "@/lib/types";
 import { CARD_STYLES, CardTitle } from "../card";
 import {
   App,
@@ -128,26 +128,21 @@ const draftKey = (draftId: number) => `draft-${draftId}`;
 const isDraft = (row: AccountRow): row is DraftRow => "draftId" in row;
 const rowKey = (row: AccountRow) => (isDraft(row) ? draftKey(row.draftId) : String(row.uid));
 
-const TASK_MODE_OPTIONS: { value: TaskMode; label: string }[] = [
-  { value: "manual", label: "手动" },
-  { value: "auto", label: "自动" },
-  { value: "scheduled", label: "定时" },
-];
-// 观看没有定时模式，自动为到达开始时间按顺序观看一轮，没有每轮轮询
-const WATCH_MODE_OPTIONS = TASK_MODE_OPTIONS.filter((option) => option.value !== "scheduled");
-// 执行模式说明随模式联动，悬停标签时展示
-const MODE_DESC: Record<TaskMode, string> = {
-  manual: "仅任务面板手动执行",
-  auto: "每轮轮询自动执行",
-  scheduled: "每天按时刻自动执行",
-};
-const WATCH_AUTO_DESC = "到达开始时间按顺序观看一轮";
-// 弹幕自动模式每轮都触发，轮回发送让同一房间的两条之间隔着其他房间
-const DANMAKU_AUTO_DESC = "每轮轮询自动执行，多房间轮回发送";
-// 观看与弹幕的自动模式各有一句专属说明，其余取通用说明
-const AUTO_DESC: Partial<Record<TaskKey, string>> = {
-  watch: WATCH_AUTO_DESC,
-  danmaku: DANMAKU_AUTO_DESC,
+// 各任务的执行模式选项，取值与后端一致且与标签一一对应；times 标记该模式的触发时刻由执行时刻列表配置
+type ModeOption = { value: string; label: string; desc: string; times?: boolean };
+const MANUAL_OPTION: ModeOption = { value: "manual", label: "手动", desc: "仅任务面板手动执行" };
+const MODE_OPTIONS: Record<TaskKey, readonly ModeOption[]> = {
+  watch: [MANUAL_OPTION, { value: "scheduled", label: "定时", desc: "到达开始时间按顺序观看一轮" }],
+  danmaku: [
+    MANUAL_OPTION,
+    { value: "round_robin", label: "轮回", desc: "每轮轮询自动执行，多房间轮回发送" },
+    { value: "sequential", label: "顺序", desc: "每天按时刻自动执行，按房间顺序发送", times: true },
+  ],
+  like: [
+    MANUAL_OPTION,
+    { value: "auto", label: "自动", desc: "自动检测开播状态然后点赞" },
+    { value: "scheduled", label: "定时", desc: "每天按时刻自动执行", times: true },
+  ],
 };
 
 // 与后端 ACCOUNT_OVERRIDE_FIELDS 保持一致，模式、时刻与 interval 只走全局
@@ -293,28 +288,29 @@ function SettingRow({
   );
 }
 
-// 执行模式与执行时刻两行，定时模式下展开时刻标签编辑
+// 执行模式与执行时刻两行，带 times 标记的模式下展开时刻标签编辑
 function TaskTriggerRows({ task, onChange }: { task: TaskKey; onChange: () => void }) {
   const form = Form.useFormInstance();
-  const mode = (Form.useWatch(`${task}_mode`) as TaskMode | undefined) ?? "manual";
+  const mode = (Form.useWatch(`${task}_mode`) as string | undefined) ?? "manual";
   const times = (Form.useWatch(`${task}_times`) as string[] | undefined) ?? [];
   const setTimes = (next: string[]) => {
     form.setFieldValue(`${task}_times`, [...new Set(next)].sort());
     onChange();
   };
-  // 各模式的说明：自动模式按任务类型取专属说明，其余取通用说明
-  const descOf = (value: TaskMode) => (value === "auto" ? (AUTO_DESC[task] ?? MODE_DESC.auto) : MODE_DESC[value]);
+  const options = MODE_OPTIONS[task];
   // 当前模式的说明固定显示在左侧
-  const modeDesc = descOf(mode);
-  // 三个选项各自悬停提示所属模式的说明
-  const modeOptions = (task === "watch" ? WATCH_MODE_OPTIONS : TASK_MODE_OPTIONS).map((option) => ({
-    ...option,
+  const modeDesc = options.find((option) => option.value === mode)?.desc ?? MANUAL_OPTION.desc;
+  // 各选项各自悬停提示所属模式的说明
+  const modeOptions = options.map((option) => ({
+    value: option.value,
     label: (
-      <Tooltip title={descOf(option.value)}>
+      <Tooltip title={option.desc}>
         <span style={{ display: "block" }}>{option.label}</span>
       </Tooltip>
     ),
   }));
+  // 执行时刻只在带 times 标记的模式下出现，提示与校验跟随该模式的标签
+  const timesOption = options.find((option) => option.times);
   return (
     <>
       <SettingRow label="执行模式" desc={modeDesc}>
@@ -322,12 +318,12 @@ function TaskTriggerRows({ task, onChange }: { task: TaskKey; onChange: () => vo
           <Segmented size="small" options={modeOptions} />
         </Form.Item>
       </SettingRow>
-      {mode === "scheduled" ? (
-        <SettingRow label="执行时刻" desc="每天到点执行" tip="定时模式下，每天按这些时刻自动执行，可添加多个">
+      {timesOption && mode === timesOption.value ? (
+        <SettingRow label="执行时刻" desc="每天到点执行" tip={`${timesOption.label}模式下，每天按这些时刻自动执行，可添加多个`}>
           <Form.Item
             name={`${task}_times`}
             hidden
-            rules={[{ validator: (_, value: string[]) => (value ?? []).length > 0 ? Promise.resolve() : Promise.reject(new Error("定时模式至少选择一个时刻")) }]}
+            rules={[{ validator: (_, value: string[]) => (value ?? []).length > 0 ? Promise.resolve() : Promise.reject(new Error(`${timesOption.label}模式至少选择一个时刻`)) }]}
           >
             <Input />
           </Form.Item>

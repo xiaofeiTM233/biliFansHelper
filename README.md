@@ -53,8 +53,8 @@ uv run python main.py
 
 | 设置项（JSON 字段） | 说明 |
 | :-- | :-- |
-| 执行模式 `*_mode` | `manual` 只手动执行；`auto` 每轮自动判断执行，弹幕在多个房间之间轮回发送；`scheduled` 按下方定时时刻执行（观看只有 `manual` / `auto`） |
-| 定时时刻 `danmaku_times` / `like_times` | 定时模式下的触发时间，格式 `HH:MM`，如 `["04:00", "18:00"]` |
+| 执行模式 `*_mode` | `manual` 只手动执行；弹幕 `round_robin` 每轮轮回发送、`sequential` 按时刻顺序发送；点赞 `auto` 每轮检测开播后执行、`scheduled` 按时刻执行；观看 `scheduled` 到达开始时刻观看一轮 |
+| 触发时刻 `danmaku_times` / `like_times` | 弹幕 `sequential` 与点赞 `scheduled` 模式的触发时间，格式 `HH:MM`，如 `["04:00", "18:00"]` |
 | 弹幕间隔与条数 `danmaku_cd` / `danmaku_count` | 两次弹幕间隔秒数、单轮发送条数 |
 | 弹幕内容 `danmaku_pool` / `danmaku_emote_range` | 文字池列表 + 粉丝团表情序号区间（从 1 开始，`[起, 止]` 含两端，留空不用表情） |
 | 点赞 `like_cd` / `like_rounds` | 同一房间两轮点赞的间隔秒数与每房间每天上报轮数 |

@@ -188,19 +188,21 @@ async def main() -> None:
     assert await worker._fetch_task_panel(worker.state.rooms[100]) is True
     assert "sendDanmu" in worker.state.rooms[100].tasks
 
-    # 模式分发：manual 不触发，auto 每轮触发，scheduled 只在轮询落入时刻的命中窗口时触发一次，未到或错过都不触发
+    # 模式分发：manual 不触发，每轮轮询触发的模式每轮触发，按时刻触发的模式只在轮询落入时刻的命中窗口时触发一次，未到或错过都不触发
     scheduler = Scheduler(settings)
     now = datetime.combine(datetime.now().date(), dtime(4, 0))
     assert scheduler.triggered_tasks(now) == set(), "默认全手动不应触发任何任务"
     scheduler.settings.like_mode = "auto"
-    scheduler.settings.danmaku_mode = "scheduled"
-    scheduler.settings.watch_mode = "auto"
-    # 观看自动由观看顺序单独驱动，不进每轮任务集合
+    scheduler.settings.danmaku_mode = "sequential"
+    scheduler.settings.watch_mode = "scheduled"
+    # 观看定时由观看顺序单独驱动，不进每轮任务集合
     assert scheduler.triggered_tasks(now) == {"like", "danmaku"}, (
-        "观看自动不应按每轮轮询触发"
+        "观看定时不应按每轮轮询触发"
     )
     await scheduler._run_round({"danmaku"}, now=now)
-    assert scheduler.triggered_tasks(now) == {"like"}, "定时任务当日命中后不应重复触发"
+    assert scheduler.triggered_tasks(now) == {"like"}, (
+        "按时刻触发的任务当日命中后不应重复触发"
+    )
     # 严格按时刻：时刻已过但轮询不在命中窗口内时不补做
     late = datetime.combine(datetime.now().date(), dtime(9, 0))
     assert scheduler.triggered_tasks(late) == {"like"}, "错过的时刻不应补做"
@@ -284,18 +286,18 @@ async def main() -> None:
         "发送失败的房间应标记弹幕失败"
     )
     stub.fail_danmaku_rooms.clear()
-    # 自动模式的弹幕经调度入口走轮回发送，定时与手动入口仍按房间连发
-    scheduler.settings.danmaku_mode = "auto"
+    # 轮回模式的弹幕经调度入口走轮回发送，顺序与手动入口仍按房间连发
+    scheduler.settings.danmaku_mode = "round_robin"
     stub.danmaku_sent.clear()
     await scheduler._run_round({"danmaku"}, now=now)
     assert [room for room, _ in stub.danmaku_sent] == [100, 200, 100, 200], (
-        "自动模式应按轮回发送弹幕"
+        "轮回模式应按轮回发送弹幕"
     )
-    scheduler.settings.danmaku_mode = "scheduled"
+    scheduler.settings.danmaku_mode = "sequential"
     stub.danmaku_sent.clear()
     await scheduler._run_round({"danmaku"}, now=now)
     assert [room for room, _ in stub.danmaku_sent] == [100, 100, 200, 200], (
-        "定时模式应按房间连发弹幕"
+        "顺序模式应按房间连发弹幕"
     )
     scheduler.settings.danmaku_mode = "manual"
     stub.medal_pages[1]["room_info"]["living_status"] = 1
@@ -482,7 +484,7 @@ async def main() -> None:
     scheduler.settings.watch_mode = "manual"
     noon = datetime.combine(datetime.now().date(), dtime(12, 0))
     assert not scheduler._watch_order_due(noon), "手动模式不应触发观看顺序"
-    scheduler.settings.watch_mode = "auto"
+    scheduler.settings.watch_mode = "scheduled"
     # 严格按时刻：开始时刻已过但轮询不在命中窗口内时不补做，窗口内只触发一次
     assert not scheduler._watch_order_due(noon), "错过的开始时刻不应补做"
     start = datetime.combine(datetime.now().date(), dtime(0, 0))

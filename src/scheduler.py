@@ -589,7 +589,7 @@ class AccountWorker:
         self, room_ids: set[int] | None = None, *, manual: bool = False
     ) -> None:
         # 点赞任务：开播中的待做房间每天按 like_rounds 轮上报，是否执行只由触发方式决定
-        # 开播状态只约束自动调度，手动执行用户点名即上报；自动模式每轮都会经过这里，没有可执行房间时静默返回
+        # 开播状态只约束调度触发，手动执行用户点名即上报；每轮轮询触发时都会经过这里，没有可执行房间时静默返回
         targets = []
         for room in self.state.pending_rooms(self.settings):
             if room_ids is not None and room.room_id not in room_ids:
@@ -944,7 +944,7 @@ class AccountWorker:
 
 
 class Scheduler:
-    # interval 轮询驱动，按各任务模式分发：scheduled 命中时刻、auto 每轮、manual 不触发
+    # interval 轮询驱动，按各任务模式分发：按时刻触发的模式命中时刻才执行、每轮轮询触发的模式每轮执行、手动不触发
 
     def __init__(self, settings: Settings):
         self.settings = settings
@@ -1068,13 +1068,14 @@ class Scheduler:
         )
 
     def triggered_tasks(self, now: datetime) -> set[str]:
-        # auto 每轮触发；scheduled 轮询落在时刻的命中窗口内才触发；manual 不触发；观看的自动由观看顺序单独驱动，不进本集合
+        # 每轮轮询触发的模式每轮进集合；按时刻触发的模式轮询落在时刻的命中窗口内才进；手动不触发；观看的定时由观看顺序单独驱动，不进本集合
         tasks: set[str] = set()
         for task in _TASK_MODES:
             if task == "watch":
                 continue
-            mode = self.settings.task_mode(task)
-            if mode == "auto" or mode == "scheduled" and self._due_scheduled(task, now):
+            if self.settings.fires_every_round(task) or (
+                self.settings.fires_at_times(task) and self._due_scheduled(task, now)
+            ):
                 tasks.add(task)
         return tasks
 
@@ -1193,7 +1194,7 @@ class Scheduler:
             await asyncio.sleep(self.settings.interval)
             now = datetime.now()
             tasks = self.triggered_tasks(now)
-            # 观看自动模式在开始时刻的命中窗口内触发一次
+            # 观看定时模式在开始时刻的命中窗口内触发一次
             watch_order = self._watch_order_due(now)
             if tasks or watch_order:
                 # 手动触发的一轮未结束时等待其结束，命中窗口内的本次触发已判定成立，不能因跳过而丢失
@@ -1202,8 +1203,8 @@ class Scheduler:
                 await self._run_round(tasks, now=now, watch_order=watch_order)
 
     def _watch_order_due(self, now: datetime) -> bool:
-        # 观看自动模式的唯一触发：手动模式或未配置开始时刻时不启用，轮询落在开始时刻的命中窗口内且当日未触发才返回 True
-        if self.settings.watch_mode != "auto":
+        # 观看定时模式的唯一触发：手动模式或未配置开始时刻时不启用，轮询落在开始时刻的命中窗口内且当日未触发才返回 True
+        if self.settings.watch_mode != "scheduled":
             return False
         start = self.settings.watch_order_start
         if not start:
@@ -1218,12 +1219,12 @@ class Scheduler:
     async def _run_round(
         self, tasks: set[str], *, now: datetime, watch_order: bool = False
     ) -> None:
-        # 一轮：刷新（复检）→ 按本 tick 触发的任务集合路由执行，观看自动模式命中开始时刻时按顺序排当天这一轮
+        # 一轮：刷新（复检）→ 按本 tick 触发的任务集合路由执行，观看定时模式命中开始时刻时按顺序排当天这一轮
         self._rounding = True
         try:
             today = now.date().isoformat()
             for task in tasks:
-                if self.settings.task_mode(task) == "scheduled":
+                if self.settings.fires_at_times(task):
                     for t in self.settings.task_times(task):
                         if self._within_window(t, now):
                             self._fired.setdefault(task, set()).add(f"{today} {t}")
@@ -1231,15 +1232,13 @@ class Scheduler:
                 self._fired.setdefault("watch_order", set()).add(
                     f"{today} {self.settings.watch_order_start}"
                 )
-            # 只有定时触发的任务才通知，自动模式每轮都经过这里不打印
-            scheduled = [
-                t
-                for t in TASK_NAMES
-                if t in tasks and self.settings.task_mode(t) == "scheduled"
+            # 只有按时刻触发的任务才通知，每轮轮询触发的任务每轮都经过这里不打印
+            timed = [
+                t for t in TASK_NAMES if t in tasks and self.settings.fires_at_times(t)
             ]
             if watch_order:
                 logger.info("[调度] 开始执行观看任务：全部房间")
-            for name in scheduled:
+            for name in timed:
                 logger.info(f"[调度] 开始执行{TASK_NAMES[name]}：全部房间")
             for worker in self.workers:
                 if not worker.enabled:
@@ -1249,15 +1248,15 @@ class Scheduler:
                     if watch_order:
                         worker.queue_watch_order()
                     if "danmaku" in tasks:
-                        # 自动模式每轮都经过这里，轮回发送让同一房间的两条之间隔着其他房间；定时模式一轮只在时刻命中时跑一次，保持按房间连发
+                        # 轮回模式每轮都经过这里，让同一房间的两条之间隔着其他房间；顺序模式一轮只在时刻命中时跑一次，保持按房间连发
                         await worker.run_danmaku(
-                            round_robin=self.settings.task_mode("danmaku") == "auto"
+                            round_robin=self.settings.danmaku_mode == "round_robin"
                         )
                     if "like" in tasks:
                         worker.start_like()
                 except BiliApiError as e:
                     logger.error(f"{worker.account_tag} 本轮执行异常（{e}）")
-            for name in scheduled:
+            for name in timed:
                 logger.info(f"[调度] 完成执行{TASK_NAMES[name]}：全部房间")
         finally:
             self._rounding = False

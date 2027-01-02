@@ -45,13 +45,13 @@ def main() -> None:
         failed = True
     except ValidationError:
         print("OK   两项都清空被拦下")
-    # 观看模式只接受 manual / auto，scheduled 属于非法值
+    # 观看模式只接受 manual / scheduled，旧值 auto 已迁移且属于非法值
     try:
-        apply_patch(Settings(**base), {"watch_mode": "scheduled"})
-        print("FAIL 观看模式 scheduled 未被拦下")
+        apply_patch(Settings(**base), {"watch_mode": "auto"})
+        print("FAIL 观看模式 auto 未被拦下")
         failed = True
     except ValidationError:
-        print("OK   观看模式 scheduled 被拦下")
+        print("OK   观看模式 auto 被拦下")
     print("verify settings:", "FAILED" if failed else "OK")
     sys.exit(1 if failed else 0)
 

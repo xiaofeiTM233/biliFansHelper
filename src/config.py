@@ -11,21 +11,32 @@ from .paths import BASE_DIR
 
 SETTINGS_PATH = BASE_DIR / "settings.json"
 
-# manual 仅响应面板手动执行；auto 每轮按开播状态判断触发；scheduled 按各自时刻列表触发
-TaskMode = Literal["manual", "auto", "scheduled"]
-# 观看没有每轮轮询与定时：自动为到达开始时刻按顺序观看一轮，由 watch_order_start 单独控制
-WatchMode = Literal["manual", "auto"]
+# manual 仅响应面板手动执行；三类任务的非手动模式按各自实际差异命名，不共用一套取值
+# 弹幕：round_robin 每轮轮询触发并在多房间之间轮回发送，sequential 到点触发并按房间顺序连发
+DanmakuMode = Literal["manual", "round_robin", "sequential"]
+# 点赞：auto 每轮轮询检测到开播后执行，scheduled 按时刻列表触发
+LikeMode = Literal["manual", "auto", "scheduled"]
+# 观看：scheduled 到达 watch_order_start 时按顺序观看一轮，没有每轮轮询
+WatchMode = Literal["manual", "scheduled"]
 _TASK_MODES = ("danmaku", "like", "watch")
+# 调度器分发用的触发机制：每轮轮询触发与按时刻触发的取值，手动模式两者都不是
+_EVERY_ROUND_MODE = {"danmaku": "round_robin", "like": "auto"}
+_TIMED_MODE = {"danmaku": "sequential", "like": "scheduled"}
+# 旧版三类任务共用 manual / auto / scheduled，读取时迁移为按任务命名的新值，避免已有配置校验失败
+_LEGACY_MODES = {
+    "danmaku_mode": {"auto": "round_robin", "scheduled": "sequential"},
+    "watch_mode": {"auto": "scheduled"},
+}
 
 
 class Settings(BaseModel):
     # 赋值即校验，供 PUT /api/settings 部分更新使用
     model_config = ConfigDict(validate_assignment=True)
     # 三类任务各自的触发模式，默认手动；模式与时刻由全局调度控制，不进账号级覆盖
-    danmaku_mode: TaskMode = "manual"
-    like_mode: TaskMode = "manual"
+    danmaku_mode: DanmakuMode = "manual"
+    like_mode: LikeMode = "manual"
     watch_mode: WatchMode = "manual"
-    # 定时模式的触发时刻（HH:MM），仅在对应模式为 scheduled 时生效
+    # 按时刻触发的模式（弹幕 sequential、点赞 scheduled）使用的时刻列表（HH:MM）
     danmaku_times: list[str] = Field(
         default_factory=lambda: ["04:00", "10:00", "18:00"]
     )
@@ -129,8 +140,14 @@ class Settings(BaseModel):
             raise ValueError("弹幕内容与粉丝团表情区间至少配置一项")
         return self
 
-    def task_mode(self, task: str) -> TaskMode:
+    def task_mode(self, task: str) -> str:
         return getattr(self, f"{task}_mode")
+
+    def fires_every_round(self, task: str) -> bool:
+        return self.task_mode(task) == _EVERY_ROUND_MODE.get(task)
+
+    def fires_at_times(self, task: str) -> bool:
+        return self.task_mode(task) == _TIMED_MODE.get(task)
 
     def task_times(self, task: str) -> list[str]:
         return getattr(self, f"{task}_times")
@@ -156,6 +173,9 @@ def load_settings() -> Settings:
             encoding="utf-8",
         )
     data = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+    for key, mapping in _LEGACY_MODES.items():
+        if data.get(key) in mapping:
+            data[key] = mapping[data[key]]
     return Settings(**data)
 
 

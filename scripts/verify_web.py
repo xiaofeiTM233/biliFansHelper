@@ -90,8 +90,7 @@ def main_fn() -> None:
         ).json()
         assert updated["like_mode"] == "auto" and updated["like_times"] == ["09:30"]
         assert (
-            client.put("/api/settings", json={"watch_mode": "scheduled"}).status_code
-            == 422
+            client.put("/api/settings", json={"watch_mode": "auto"}).status_code == 422
         )
         assert (
             client.put("/api/settings", json={"like_mode": "sometimes"}).status_code

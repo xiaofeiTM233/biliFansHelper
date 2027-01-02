@@ -58,13 +58,15 @@ export type AccountStatus = {
   watch_done: number;
 };
 
-export type TaskMode = "manual" | "auto" | "scheduled";
-// 观看没有定时模式，自动为到达开始时间按顺序观看一轮
-export type WatchMode = "manual" | "auto";
+// 三类任务的触发模式按各自实际差异命名，不共用一套取值
+export type DanmakuMode = "manual" | "round_robin" | "sequential";
+export type LikeMode = "manual" | "auto" | "scheduled";
+// 观看只有 scheduled：到达开始时间按顺序观看一轮，没有每轮轮询
+export type WatchMode = "manual" | "scheduled";
 
 export type Settings = {
-  danmaku_mode: TaskMode;
-  like_mode: TaskMode;
+  danmaku_mode: DanmakuMode;
+  like_mode: LikeMode;
   watch_mode: WatchMode;
   danmaku_times: string[];
   like_times: string[];
