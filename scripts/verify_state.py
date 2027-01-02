@@ -56,14 +56,14 @@ assert state.rooms[200].live_status == 0
 
 settings = Settings()
 pending = state.pending_rooms(settings)
-# 满级房间剔除，仅剩 100
-assert [s.room_id for s in pending] == [100]
+# 等级不作为剔除条件，两个房间都待做
+assert [s.room_id for s in pending] == [100, 200]
 
 # 储值已满只是状态不剔除，全灰牌子才跳过所有任务
 state.apply_task_panel(100, {"reach_free_intimacy_limit": True, "task_info": []})
-assert [s.room_id for s in state.pending_rooms(settings)] == [100]
+assert [s.room_id for s in state.pending_rooms(settings)] == [100, 200]
 state.apply_task_panel(100, {"is_lighted": False, "task_info": []})
-assert state.pending_rooms(settings) == []
+assert [s.room_id for s in state.pending_rooms(settings)] == [200]
 
 # 重新点亮并验证任务计数：弹幕与观看是否做完只看工具自己的记录，面板进度仅作展示
 state.apply_task_panel(
@@ -84,6 +84,6 @@ assert state.pending_count("like") == 2
 
 # 黑名单剔除
 settings.blacklist = [1001]
-assert state.pending_rooms(settings) == []
+assert [s.room_id for s in state.pending_rooms(settings)] == [200]
 
 print("verify state: OK")

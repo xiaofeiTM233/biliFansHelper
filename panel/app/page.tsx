@@ -13,7 +13,6 @@ import {
   Settings,
   TASK_LABELS,
   TASK_TYPES,
-  isMaxLevel,
   medalLighting,
   roomStatus,
   summarize,
@@ -259,18 +258,17 @@ export default function DashboardPage() {
 
   const allRooms = useMemo(() => medals.flatMap((item) => item.rooms), [medals]);
   const summary = useMemo(() => summarize(allRooms), [allRooms]);
-  const effectiveRooms = useMemo(() => allRooms.filter((room) => !isMaxLevel(room)), [allRooms]);
 
   // 四个维度都从房间列表推导，保证卡片与弹窗口径一致
   const liveCount = summary.live;
   const stageCounts = useMemo(() => {
     const counts = { done: 0, part: 0, none: 0 };
-    effectiveRooms.forEach((room) => {
+    allRooms.forEach((room) => {
       const stage = roomTaskStage(room, settings);
       if (stage === "done" || stage === "part" || stage === "none") counts[stage] += 1;
     });
     return counts;
-  }, [effectiveRooms, settings]);
+  }, [allRooms, settings]);
   const lightingCounts = useMemo(() => {
     const counts = { lit: 0, half: 0, gray: 0 };
     allRooms.forEach((room) => {
@@ -331,7 +329,7 @@ export default function DashboardPage() {
     progress: {
       kind: "rooms",
       title: "任务进度",
-      desc: "按房间统计今日弹幕、点赞、观看三项任务的完成情况，满级勋章不计",
+      desc: "按房间统计今日弹幕、点赞、观看三项任务的完成情况",
       stats: (
         <DetailStatGrid>
           <DetailStat n={stageCounts.done} u="个" t="已完成" color={COLOR_OK} />
@@ -354,7 +352,7 @@ export default function DashboardPage() {
           },
         })),
       ],
-      rows: effectiveRooms.filter((room) => roomTaskStage(room, settings) === "part"),
+      rows: allRooms.filter((room) => roomTaskStage(room, settings) === "part"),
     },
     dist: {
       kind: "dist",
@@ -368,7 +366,7 @@ export default function DashboardPage() {
         </DetailStatGrid>
       ),
       section: "按任务类型",
-      hint: `满额 ${effectiveRooms.length * 10} 点 / 类`,
+      hint: `满额 ${allRooms.length * 10} 点 / 类`,
       columns: [
         { title: "任务类型", dataIndex: "type", key: "type", render: (type: TaskKey) => TASK_LABELS[type] },
         { title: "已完成房间", dataIndex: "done", key: "done", align: "right" },
@@ -477,13 +475,13 @@ export default function DashboardPage() {
           detailKey="progress"
           label="任务进度"
           value={stageCounts.done}
-          unit={`/ ${effectiveRooms.length}`}
+          unit={`/ ${allRooms.length}`}
           segment={
             <Segment
               parts={[
-                { percent: pct(stageCounts.done, effectiveRooms.length), color: COLOR_OK },
-                { percent: pct(stageCounts.part, effectiveRooms.length), color: COLOR_ACTIVE },
-                { percent: pct(stageCounts.none, effectiveRooms.length), color: "", rest: true },
+                { percent: pct(stageCounts.done, allRooms.length), color: COLOR_OK },
+                { percent: pct(stageCounts.part, allRooms.length), color: COLOR_ACTIVE },
+                { percent: pct(stageCounts.none, allRooms.length), color: "", rest: true },
               ]}
             />
           }
@@ -549,8 +547,7 @@ export default function DashboardPage() {
             {medals.map((account) => {
               const accountStatus = status.find((item) => item.account === account.account);
               const accountSummary = summarize(account.rooms);
-              const accountEffective = account.rooms.filter((room) => !isMaxLevel(room)).length;
-              const totalTasks = accountEffective * TASK_TYPES.length;
+              const totalTasks = account.rooms.length * TASK_TYPES.length;
               const doneTasks = TASK_TYPES.reduce((sum, type) => sum + accountSummary.doneByType[type], 0);
               const executed = accountStatus ? (accountStatus.danmaku_done ?? 0) + (accountStatus.like_done ?? 0) + (accountStatus.watch_done ?? 0) : 0;
               const intimacy = doneTasks * 10;
@@ -613,11 +610,11 @@ export default function DashboardPage() {
                           color={TASK_COLORS[type]}
                           name={TASK_LABELS[type]}
                           done={accountSummary.doneByType[type]}
-                          total={accountEffective}
+                          total={account.rooms.length}
                           meta={
                             <>
                               <MetaItem>
-                                未完成 <b>{accountStatus ? accountStatus[`pending_${TASK_PARAM[type]}`] : accountEffective - accountSummary.doneByType[type]}</b> 个
+                                未完成 <b>{accountStatus ? accountStatus[`pending_${TASK_PARAM[type]}`] : account.rooms.length - accountSummary.doneByType[type]}</b> 个
                               </MetaItem>
                               <MetaItem>
                                 执行 <b>{accountStatus ? accountStatus[`${TASK_PARAM[type]}_done`] : 0}</b> 轮

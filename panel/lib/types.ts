@@ -100,15 +100,10 @@ export const TASK_LABELS: Record<string, string> = {
   watchLive: "观看",
 };
 
-export const MEDAL_MAX_LEVEL = 120;
 // 每日免费亲密度上限
 export const DAILY_FEED_MAX = 30;
 // 每房间每日弹幕上限，与后端 DANMAKU_DAILY_LIMIT 一致
 export const DANMAKU_DAILY_LIMIT = 10;
-
-export function isMaxLevel(room: Room): boolean {
-  return room.medal_level >= MEDAL_MAX_LEVEL;
-}
 
 // 牌子点亮状态文案：全灰、半灰、点亮
 export function medalLighting(room: Room): string {
@@ -140,18 +135,16 @@ export function taskFinished(room: Room, type: string): boolean {
 }
 
 export function summarize(rooms: Room[]) {
-  const effective = rooms.filter((room) => !isMaxLevel(room));
   const doneByType: Record<string, number> = {};
   for (const type of TASK_TYPES) {
-    doneByType[type] = effective.filter((room) => taskFinished(room, type)).length;
+    doneByType[type] = rooms.filter((room) => taskFinished(room, type)).length;
   }
   const doneTasks = TASK_TYPES.reduce((sum, type) => sum + doneByType[type], 0);
   return {
     roomCount: rooms.length,
-    effectiveCount: effective.length,
     doneByType,
     doneTasks,
-    totalTasks: effective.length * TASK_TYPES.length,
+    totalTasks: rooms.length * TASK_TYPES.length,
     live: rooms.filter((room) => room.live_status === 1).length,
   };
 }

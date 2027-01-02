@@ -409,8 +409,8 @@ class BiliApi:
         data = payload.get("data") or {}
         session.secret_key = data.get("secret_key", "")
         session.secret_rule = data.get("secret_rule", [])
-        # 旧版本未返回 interval 时按旧默认 300
-        session.heartbeat_interval = int(data.get("heartbeat_interval") or 300)
+        # 入口包未返回 interval 时沿用会话默认 60 秒
+        session.heartbeat_interval = int(data.get("heartbeat_interval") or 60)
         session.entry_timestamp = int(data.get("timestamp") or int(time.time()))
         session.last_beat_ts = int(time.time())
 

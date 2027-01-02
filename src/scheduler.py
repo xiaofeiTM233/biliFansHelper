@@ -24,7 +24,6 @@ from .events import bus
 from .log import logger
 from .state_cache import load_state, save_state
 
-MEDAL_MAX_LEVEL = 120
 _TASK_PROGRESS = re.compile(r"(\d+)\s*/\s*(\d+)")
 # 任务面板仅路由这三类，投喂类不做
 ROUTED_TASKS = ("sendDanmu", "like", "watchLive")
@@ -201,11 +200,9 @@ class AccountState:
         state.panel_checked = True
 
     def pending_rooms(self, settings) -> list[RoomState]:
-        # 节流过滤：满级、牌子全灰、阈值达标与名单剔除；某类任务是否已做过由各任务按工具自己的当日记录判断
+        # 节流过滤：牌子全灰、阈值达标与名单剔除；某类任务是否已做过由各任务按工具自己的当日记录判断
         result = []
         for state in self.rooms.values():
-            if state.medal_level >= MEDAL_MAX_LEVEL:
-                continue
             # 全灰牌子不接任何任务；储值已满只是状态，不作为剔除条件
             if not state.is_lighted:
                 continue

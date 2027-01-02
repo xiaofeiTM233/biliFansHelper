@@ -1,13 +1,25 @@
 {
+  "danmaku_mode": "manual",
+  "like_mode": "manual",
+  "watch_mode": "manual",
+  "danmaku_times": ["04:00", "10:00", "18:00"],
+  "like_times": [],
   "like_cd": 2,
+  "like_rounds": 1,
   "danmaku_cd": 10,
   "danmaku_count": 5,
   "danmaku_pool": ["[花]", "[比心]"],
   "danmaku_emote_range": [],
-  "watchinglive": true,
   "min_intimacy_threshold": 0,
+  "storage_full_danmaku": true,
+  "storage_full_like": false,
+  "storage_full_watch": false,
   "whitelist": [],
   "blacklist": [],
-  "danmaku_times": ["04:00", "10:00", "18:00"],
-  "interval": 120
+  "interval": 120,
+  "watch_order_start": "",
+  "watch_order_rooms": [],
+  "watch_order_autofill": true,
+  "access_token": "",
+  "allow_origins": ["https://bilifans.02000721.xyz"]
 }

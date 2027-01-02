@@ -73,9 +73,6 @@ function watchOrderCapacity(start: string | undefined): number | null {
   return Math.max(Math.floor((1440 - minutes) / WATCH_ORDER_MINUTES), 0);
 }
 
-// 牌子满级后不再接任务，与后端 MEDAL_MAX_LEVEL 一致
-const MEDAL_MAX_LEVEL = 120;
-
 // 自动补位预估用的过滤条件，阈值与名单允许按账号覆盖，储满是否观看只走全局
 type AutofillPolicy = {
   limit: number;
@@ -107,7 +104,6 @@ function watchAutofillPreview(
       .filter(
         (room) =>
           !chosenIds.has(room.room_id) &&
-          room.medal_level < MEDAL_MAX_LEVEL &&
           room.is_lighted &&
           !(threshold > 0 && room.today_feed >= threshold) &&
           !(whitelist.length > 0 && !whitelist.includes(room.anchor_id)) &&

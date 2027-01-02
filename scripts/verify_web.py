@@ -86,12 +86,13 @@ def main_fn() -> None:
             json={
                 "like_mode": "auto",
                 "like_times": ["09:30"],
-                "watch_mode": "scheduled",
             },
         ).json()
-        # 旧配置的 scheduled 观看按自动处理
         assert updated["like_mode"] == "auto" and updated["like_times"] == ["09:30"]
-        assert updated["watch_mode"] == "auto", "scheduled 观看应归一为自动"
+        assert (
+            client.put("/api/settings", json={"watch_mode": "scheduled"}).status_code
+            == 422
+        )
         assert (
             client.put("/api/settings", json={"like_mode": "sometimes"}).status_code
             == 422

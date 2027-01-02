@@ -29,7 +29,6 @@ def main() -> None:
         },
         "观看顺序未设置": {"watch_order_start": "", "watch_order_rooms": []},
         "点赞轮数": {"like_rounds": 3},
-        "旧配置 scheduled 观看": {"watch_mode": "scheduled"},
     }
     failed = False
     for name, patch in cases.items():
@@ -46,13 +45,13 @@ def main() -> None:
         failed = True
     except ValidationError:
         print("OK   两项都清空被拦下")
-    # 旧配置的 scheduled 观看应归一为自动，且不再保留观看时刻字段
-    legacy = apply_patch(Settings(**base), {"watch_mode": "scheduled"})
-    if legacy.watch_mode == "auto" and not hasattr(legacy, "watch_times"):
-        print("OK   旧配置 scheduled 观看归一为自动")
-    else:
-        print(f"FAIL 旧配置 scheduled 观看归一为自动: {legacy.watch_mode}")
+    # 观看模式只接受 manual / auto，scheduled 属于非法值
+    try:
+        apply_patch(Settings(**base), {"watch_mode": "scheduled"})
+        print("FAIL 观看模式 scheduled 未被拦下")
         failed = True
+    except ValidationError:
+        print("OK   观看模式 scheduled 被拦下")
     print("verify settings:", "FAILED" if failed else "OK")
     sys.exit(1 if failed else 0)
 
